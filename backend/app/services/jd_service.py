@@ -189,7 +189,7 @@ async def count_criteria_by_jd(
         .group_by(ScoringCriteria.job_description_id)
     )
     rows = (await db.execute(stmt)).all()
-    return {row[0]: int(row[1]) for row in rows if row[0] is not None}
+    return {row[0]: row[1] for row in rows if row[0] is not None}
 
 
 # ---------------------------------------------------------------------------
