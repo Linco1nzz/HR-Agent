@@ -209,6 +209,9 @@ async function loadMessages(conversationId: string): Promise<void> {
     }
     if (token !== messageLoadToken) return
     messages.value = items.map(toItem)
+    // 骨架屏分支不读取 messages，赋值 messages 不会调度渲染；先翻 loading
+    // （v-if 始终追踪它），保证 nextTick 在消息 DOM 更新之后再执行滚动
+    messagesLoading.value = false
     void scrollToBottom(true)
   } catch (error) {
     if (token !== messageLoadToken) return
