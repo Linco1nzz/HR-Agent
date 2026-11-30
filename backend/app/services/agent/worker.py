@@ -109,6 +109,15 @@ async def _set_step(
     return steps[index]
 
 
+def _decision(action: str, summary: str) -> dict[str, str]:
+    """记录用户在挂起环节做出的决定，供进度卡回看。"""
+    return {
+        "action": action,
+        "summary": summary.strip()[:200],
+        "at": datetime.now(UTC).isoformat(),
+    }
+
+
 # ---------------------------------------------------------------------------
 # 上下文：最近消息与最近产物
 # ---------------------------------------------------------------------------
@@ -273,7 +282,11 @@ async def _resume_agent(task_id: UUID, action: str, params: dict[str, Any] | Non
                 db,
                 task,
                 index,
-                {"status": AgentStepStatus.CANCELLED.value, "error": "用户取消"},
+                {
+                    "status": AgentStepStatus.CANCELLED.value,
+                    "error": "用户取消",
+                    "decision": _decision("cancel", "用户取消"),
+                },
             )
             await _finish(db, task, AgentTaskStatus.CANCELLED)
             return
@@ -297,7 +310,11 @@ async def _resume_agent(task_id: UUID, action: str, params: dict[str, Any] | Non
             db,
             task,
             index,
-            {"status": AgentStepStatus.RUNNING.value, "args": merged_args},
+            {
+                "status": AgentStepStatus.RUNNING.value,
+                "args": merged_args,
+                "decision": _decision("confirm", str(pending.get("summary") or "确认执行")),
+            },
         )
         status = await _execute_step(db, task, index)
         if status != "ok":
@@ -349,6 +366,7 @@ async def _resume_edit_form(
             "data": data,
             "content": preview,
             "result_preview": preview,
+            "decision": _decision("submit", preview),
             "error": None,
         },
     )
@@ -388,6 +406,7 @@ async def _resume_select_target(
             "data": {"resource": resource, "candidates": [target], "bound": target},
             "result_preview": content,
             "content": content,
+            "decision": _decision("select", f"选择目标：{target['title']}"),
             "error": None,
         },
     )
@@ -416,6 +435,7 @@ async def _resume_retry_target(
         {
             "status": AgentStepStatus.PENDING.value,
             "args": args,
+            "decision": _decision("retry", f"补充关键词：{keyword}"),
             "error": None,
         },
     )
@@ -803,6 +823,21 @@ def _progress_snapshot(task: AgentTask, status: AgentTaskStatus) -> dict[str, An
         duration = max(0, int((now - started).total_seconds()))
     except TypeError:  # pragma: no cover - 时间字段异常时退化为 0
         duration = 0
+    decisions: list[dict[str, Any]] = []
+    for step in task.steps or []:
+        decision = step.get("decision")
+        if not isinstance(decision, dict):
+            continue
+        decisions.append(
+            {
+                "step_index": step.get("step_index"),
+                "tool": step.get("tool"),
+                "name": step.get("name"),
+                "action": decision.get("action"),
+                "summary": decision.get("summary"),
+                "at": decision.get("at"),
+            }
+        )
     return {
         "task_id": str(task.id),
         "status": status.value,
@@ -818,6 +853,7 @@ def _progress_snapshot(task: AgentTask, status: AgentTaskStatus) -> dict[str, An
             }
             for step in task.steps or []
         ],
+        "decisions": decisions,
     }
 
 

@@ -5,7 +5,12 @@ import type { Component } from 'vue'
 
 import { CircleCheck, CircleClose, Clock, Loading, Warning } from '@element-plus/icons-vue'
 
-import type { AgentProgress, AgentProgressStep, AgentStepStatus } from '@/api/types'
+import type {
+  AgentDecisionAction,
+  AgentProgress,
+  AgentProgressStep,
+  AgentStepStatus,
+} from '@/api/types'
 
 type TagType = 'primary' | 'success' | 'info' | 'warning' | 'danger'
 
@@ -24,6 +29,26 @@ const props = defineProps<{
 }>()
 
 const opened = ref<string[]>([])
+
+const DECISION_LABELS: Record<AgentDecisionAction, string> = {
+  confirm: '用户已确认',
+  cancel: '用户已取消',
+  select: '用户已选择',
+  retry: '用户补充关键词',
+  submit: '用户提交修改',
+}
+
+const decisions = computed(() => props.progress.decisions ?? [])
+
+function decisionLabel(action: AgentDecisionAction): string {
+  return DECISION_LABELS[action] ?? action
+}
+
+function formatTime(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+}
 
 const lastCompleted = computed<AgentProgressStep | null>(() => {
   for (let index = props.progress.steps.length - 1; index >= 0; index -= 1) {
@@ -97,6 +122,19 @@ function statusOf(value: AgentStepStatus): { label: string; tag: TagType; icon: 
           </div>
         </li>
       </ol>
+
+      <div v-if="decisions.length" class="agent-progress__decisions">
+        <p class="agent-progress__decisions-title">确认记录</p>
+        <p
+          v-for="decision in decisions"
+          :key="`${decision.step_index}-${decision.at}`"
+          class="agent-progress__decision"
+        >
+          <span class="agent-progress__decision-action">{{ decisionLabel(decision.action) }}</span>
+          <span class="agent-progress__decision-summary">{{ decision.summary }}</span>
+          <span class="agent-progress__decision-time">{{ formatTime(decision.at) }}</span>
+        </p>
+      </div>
     </el-collapse-item>
   </el-collapse>
 </template>
@@ -216,5 +254,46 @@ function statusOf(value: AgentStepStatus): { label: string; tag: TagType; icon: 
   color: #64748b;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.agent-progress__decisions {
+  padding-top: 8px;
+  margin-top: 10px;
+  border-top: 1px dashed #e8eef7;
+}
+
+.agent-progress__decisions-title {
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.agent-progress__decision {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: #64748b;
+}
+
+.agent-progress__decision-action {
+  flex: none;
+  font-weight: 600;
+  color: #2563eb;
+}
+
+.agent-progress__decision-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-progress__decision-time {
+  flex: none;
+  margin-left: auto;
+  font-size: 10.5px;
+  color: #94a3b8;
 }
 </style>

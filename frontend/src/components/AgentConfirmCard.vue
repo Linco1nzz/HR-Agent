@@ -17,22 +17,22 @@ const RESOURCE_LABELS: Record<string, string> = {
 }
 
 const props = defineProps<{
-  modelValue: boolean
   pending?: AgentConfirm | null
   /** 确认请求提交中。 */
   confirming?: boolean
 }>()
 
 const emit = defineEmits<{
-  'update:modelValue': [value: boolean]
   confirm: [params?: Record<string, unknown>]
   cancel: []
 }>()
 
-const visible = computed({
-  get: () => props.modelValue,
-  set: (value: boolean) => emit('update:modelValue', value),
-})
+/** 长表单默认展开，可手动收起，避免聊天流被一张卡占满。 */
+const collapsed = ref(false)
+
+function toggleCollapsed(): void {
+  collapsed.value = !collapsed.value
+}
 
 const formRef = ref<FormInstance>()
 const uploadLoading = ref(false)
@@ -78,6 +78,11 @@ const isResourceForm = computed(
 )
 /** 只有后端标记 editable 的确认卡片才允许改参数；删除恒为只读。 */
 const isEditable = computed(() => Boolean(props.pending?.editable) && !isDelete.value)
+
+/** 长表单（生成 / 保存 / 编辑 / 评分）可折叠。 */
+const isLongForm = computed(
+  () => isGenerateJd.value || isScoreResume.value || isResourceForm.value,
+)
 
 const resourceType = computed(() => {
   const resource = pendingArgs.value.resource
@@ -358,19 +363,14 @@ watch(
 )
 
 watch(
-  () => props.modelValue,
-  (open) => {
-    if (!open) return
-    syncFromPending()
-    if (props.pending?.tool === 'score_resume') void fetchOptions()
-  },
-)
-
-watch(
   () => props.pending,
   (pending) => {
-    if (pending && props.modelValue) syncFromPending()
+    if (!pending) return
+    collapsed.value = false
+    syncFromPending()
+    if (pending.tool === 'score_resume') void fetchOptions()
   },
+  { immediate: true },
 )
 
 async function handleUpload(options: UploadRequestOptions): Promise<void> {
@@ -492,6 +492,8 @@ async function handleConfirm(): Promise<void> {
     try {
       await formRef.value?.validate()
     } catch {
+      // 收起状态下校验失败时自动展开，避免错误提示被藏起来
+      collapsed.value = false
       return
     }
   }
@@ -516,30 +518,30 @@ async function handleConfirm(): Promise<void> {
 </script>
 
 <template>
-  <el-dialog
-    v-model="visible"
-    width="640px"
-    top="7vh"
-    append-to-body
-    :close-on-click-modal="false"
-    :close-on-press-escape="!confirming"
-    :show-close="!confirming"
-  >
-    <template #header>
-      <div class="agent-confirm__header">
-        <div class="agent-confirm__header-icon" :class="{ 'is-danger': isDelete }">
-          <el-icon :size="18">
-            <WarningFilled v-if="isDelete" />
-            <MagicStick v-else />
-          </el-icon>
-        </div>
-        <div class="agent-confirm__header-text">
-          <h3>{{ pending?.name || pending?.tool || '确认操作' }}</h3>
-          <p>{{ pending?.summary }}</p>
-        </div>
+  <section class="agent-confirm-card" :class="{ 'is-danger': isDelete }">
+    <header class="agent-confirm__header">
+      <div class="agent-confirm__header-icon" :class="{ 'is-danger': isDelete }">
+        <el-icon :size="18">
+          <WarningFilled v-if="isDelete" />
+          <MagicStick v-else />
+        </el-icon>
       </div>
-    </template>
+      <div class="agent-confirm__header-text">
+        <h3>{{ pending?.name || pending?.tool || '确认操作' }}</h3>
+        <p>{{ pending?.summary }}</p>
+      </div>
+      <el-button
+        v-if="isLongForm"
+        text
+        size="small"
+        class="agent-confirm__collapse"
+        @click="toggleCollapsed"
+      >
+        {{ collapsed ? '展开参数' : '收起参数' }}
+      </el-button>
+    </header>
 
+    <div class="agent-confirm__body">
     <!-- 多候选：选择目标 -->
     <div v-if="isSelectTarget" class="agent-confirm__select">
       <p class="agent-confirm__hint">
@@ -608,6 +610,7 @@ async function handleConfirm(): Promise<void> {
 
       <el-form
         v-if="isEditable"
+        v-show="!collapsed"
         ref="formRef"
         :model="form"
         :rules="rules"
@@ -852,36 +855,58 @@ async function handleConfirm(): Promise<void> {
       <pre class="agent-confirm__args">{{ argsText }}</pre>
     </div>
     </template>
+    </div>
 
-    <template #footer>
-      <div class="agent-confirm__footer">
-        <!-- 删除卡片按要求只保留「取消 / 确认删除」，不提供暂缓入口 -->
-        <el-button v-if="!isDelete" text :disabled="confirming" @click="visible = false">
-          暂不处理
+    <footer class="agent-confirm__footer">
+      <div class="agent-confirm__footer-actions">
+        <el-button :disabled="confirming" @click="emit('cancel')">取消任务</el-button>
+        <el-button
+          type="primary"
+          :loading="confirming"
+          :disabled="!pending"
+          @click="handleConfirm"
+        >
+          {{ confirmLabel }}
         </el-button>
-        <span v-else class="agent-confirm__footer-gap" />
-        <div class="agent-confirm__footer-actions">
-          <el-button :disabled="confirming" @click="emit('cancel')">取消任务</el-button>
-          <el-button
-            type="primary"
-            :loading="confirming"
-            :disabled="!pending"
-            @click="handleConfirm"
-          >
-            {{ confirmLabel }}
-          </el-button>
-        </div>
       </div>
-    </template>
-  </el-dialog>
+    </footer>
+  </section>
 </template>
 
 <style scoped>
+.agent-confirm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  background: #ffffff;
+  border: 1px solid #dbe6fc;
+  border-left: 3px solid #2563eb;
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.08);
+}
+
+.agent-confirm-card.is-danger {
+  border-left-color: #dc2626;
+}
+
+.agent-confirm__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-confirm__collapse {
+  flex: none;
+  margin-left: auto;
+}
+
 .agent-confirm__header {
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  padding-right: 24px;
+  padding-right: 0;
 }
 
 .agent-confirm__header-icon {
@@ -1128,7 +1153,7 @@ async function handleConfirm(): Promise<void> {
   display: flex;
   gap: 12px;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
 }
 
 .agent-confirm__footer-gap {

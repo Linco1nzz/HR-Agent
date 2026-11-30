@@ -641,6 +641,24 @@ def test_progress_snapshot_contains_steps() -> None:
     assert snapshot["status"] == AgentTaskStatus.WAITING_CONFIRM.value
     assert isinstance(snapshot["duration_seconds"], int)
     assert len(snapshot["steps"]) == 2
+    assert snapshot["decisions"] == []
+
+
+def test_progress_snapshot_includes_decisions() -> None:
+    """进度卡快照带用户决定记录。"""
+    task = _pending_save_task()
+    task.steps[1] = {
+        **task.steps[1],
+        "decision": {
+            "action": "confirm",
+            "summary": "即将保存 JD",
+            "at": "2026-11-30T12:00:00+00:00",
+        },
+    }
+    snapshot = worker._progress_snapshot(task, AgentTaskStatus.COMPLETED)
+
+    assert snapshot["decisions"][0]["action"] == "confirm"
+    assert snapshot["decisions"][0]["summary"] == "即将保存 JD"
 
 
 async def test_assistant_message_persists_progress(published: PublishedEvents) -> None:
@@ -706,6 +724,7 @@ async def test_resume_confirm_executes_and_completes(
     assert task.status == AgentTaskStatus.COMPLETED.value
     assert task.pending_confirm is None
     assert task.steps[1]["status"] == AgentStepStatus.COMPLETED.value
+    assert task.steps[1]["decision"]["action"] == "confirm"
     assert db.added
     assert published.names[-1] == "task_end"
     assert published.items[-1][1]["status"] == "completed"
@@ -732,6 +751,7 @@ async def test_resume_cancel_cancels_task(
     assert called == []
     assert task.status == AgentTaskStatus.CANCELLED.value
     assert task.steps[1]["status"] == AgentStepStatus.CANCELLED.value
+    assert task.steps[1]["decision"]["action"] == "cancel"
 
 
 # ---------------------------------------------------------------------------

@@ -12,7 +12,7 @@ import {
   updateConversation,
 } from '@/api/conversations'
 import type { AgentTaskStatus, ChatMessage, Conversation } from '@/api/types'
-import AgentConfirmDialog from '@/components/AgentConfirmDialog.vue'
+import AgentConfirmCard from '@/components/AgentConfirmCard.vue'
 import AgentStepTimeline from '@/components/AgentStepTimeline.vue'
 import ChatInput from '@/components/ChatInput.vue'
 import ChatMessageBubble from '@/components/ChatMessage.vue'
@@ -58,7 +58,6 @@ const sending = ref(false)
 const creatingConversation = ref(false)
 const awaitingTask = ref(false)
 
-const confirmVisible = ref(false)
 const confirmSubmitting = ref(false)
 
 const messagesRef = ref<HTMLElement | null>(null)
@@ -298,7 +297,6 @@ async function selectConversation(id: string): Promise<void> {
   if (id === activeId.value) return
   agentStore.reset()
   stopRequested = false
-  confirmVisible.value = false
   awaitingTask.value = false
   activeId.value = id
   messages.value = []
@@ -310,7 +308,6 @@ async function handleCreate(): Promise<void> {
   if (creatingConversation.value) return
   agentStore.reset()
   stopRequested = false
-  confirmVisible.value = false
   awaitingTask.value = false
   creatingConversation.value = true
   try {
@@ -394,6 +391,11 @@ function handleReconnect(): void {
   void connectTask(task.id, task.conversation_id)
 }
 
+/** 顶部提示条：把内联确认卡滚进视野，不弹窗。 */
+function scrollToConfirm(): void {
+  void scrollToBottom(true)
+}
+
 async function handleConfirmTask(params?: Record<string, unknown>): Promise<void> {
   const task = agentStore.task
   if (!task || confirmSubmitting.value) return
@@ -401,7 +403,6 @@ async function handleConfirmTask(params?: Record<string, unknown>): Promise<void
   confirmSubmitting.value = true
   try {
     await agentStore.confirm('confirm', params)
-    confirmVisible.value = false
     // 确认后 Worker 在同一任务续跑：流仍开着就继续接收，否则重连
     if (!agentStore.connecting) {
       awaitingTask.value = false
@@ -421,7 +422,6 @@ async function handleCancelTask(): Promise<void> {
   confirmSubmitting.value = true
   try {
     await agentStore.confirm('cancel')
-    confirmVisible.value = false
     ElMessage.info('已取消当前任务')
     if (!agentStore.connecting) void connectTask(task.id, task.conversation_id)
   } catch (error) {
@@ -474,7 +474,6 @@ async function handleDelete(conversation: Conversation): Promise<void> {
 
     if (activeId.value === conversation.id) {
       agentStore.reset()
-      confirmVisible.value = false
       activeId.value = null
       messages.value = []
       const next = conversations.value[0]
@@ -494,7 +493,6 @@ watch(
 )
 
 watch(pendingConfirm, (pending) => {
-  confirmVisible.value = Boolean(pending)
   if (pending) void scrollToBottom(true)
 })
 
@@ -591,7 +589,7 @@ onBeforeUnmount(() => {
         </el-alert>
 
         <el-alert
-          v-else-if="pendingConfirm && !confirmVisible"
+          v-else-if="pendingConfirm"
           class="agent-main__notice"
           type="warning"
           :closable="false"
@@ -600,8 +598,8 @@ onBeforeUnmount(() => {
           <template #title>有一步操作等待你确认</template>
           <div class="agent-main__notice-body">
             <span>{{ pendingConfirm?.summary }}</span>
-            <el-button size="small" type="primary" plain @click="confirmVisible = true">
-              处理确认
+            <el-button size="small" type="primary" plain @click="scrollToConfirm">
+              查看确认
             </el-button>
           </div>
         </el-alert>
@@ -616,7 +614,7 @@ onBeforeUnmount(() => {
             <h2>开始使用 HR Agent</h2>
             <p>
               直接用一句话描述你的需求，例如生成 JD、按 JD
-              给简历评分，或查看、编辑、删除已保存的资源。 涉及写操作时，执行前会弹出确认卡片。
+              给简历评分，或查看、编辑、删除已保存的资源。 涉及写操作时，执行前会在对话里显示确认卡片。
             </p>
             <div class="agent-messages__suggestions">
               <button
@@ -670,9 +668,17 @@ onBeforeUnmount(() => {
               </div>
 
               <p v-if="agentStore.status === 'waiting_confirm'" class="agent-run__hint">
-                等待你确认后继续执行，请在确认卡片中处理。
+                等待你确认后继续执行，请在下方确认卡片中处理。
               </p>
               <p v-if="awaitingTask" class="agent-run__hint">正在规划任务…</p>
+
+              <AgentConfirmCard
+                v-if="pendingConfirm"
+                :pending="pendingConfirm"
+                :confirming="confirmSubmitting"
+                @confirm="handleConfirmTask"
+                @cancel="handleCancelTask"
+              />
 
               <el-alert
                 v-if="agentStore.status === 'failed' && agentStore.task?.error_message"
@@ -695,14 +701,6 @@ onBeforeUnmount(() => {
         />
       </main>
     </section>
-
-    <AgentConfirmDialog
-      v-model="confirmVisible"
-      :pending="pendingConfirm"
-      :confirming="confirmSubmitting"
-      @confirm="handleConfirmTask"
-      @cancel="handleCancelTask"
-    />
   </div>
 </template>
 

@@ -635,11 +635,24 @@ export interface AgentProgressStep {
   result_preview: string | null
 }
 
+/** 用户在挂起环节做出的决定。 */
+export type AgentDecisionAction = 'confirm' | 'cancel' | 'select' | 'retry' | 'submit'
+
+export interface AgentProgressDecision {
+  step_index: number
+  tool: string
+  name: string
+  action: AgentDecisionAction
+  summary: string
+  at: string
+}
+
 export interface AgentProgress {
   task_id: string
   status: AgentTaskStatus
   duration_seconds: number
   steps: AgentProgressStep[]
+  decisions?: AgentProgressDecision[]
 }
 
 /** 任务详情：SSE 首帧与刷新恢复共用。 */

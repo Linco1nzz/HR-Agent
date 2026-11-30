@@ -602,8 +602,11 @@ SSE 事件序列：`meta`（消息 id / 路由 / 改写 / 关键词）→ `sourc
   那个」消歧；页面选中资源本期只预留 `POST /agent/chat` 的 `context` 字段；
 - 执行：`app/services/agent/worker.py` 每步自建 `AsyncSession`，需确认的步骤落库后直接退出，
   等待确认接口唤醒续跑；生成类结果会追加 `save_resource` 确认步骤；
-- 进度：任务终态的助手消息把进度快照写进 `meta_data.progress`，前端渲染为可折叠卡片，
-  刷新 / 切换会话后仍可回看；
+- 确认：挂起项以内联卡片呈现在当前任务的进度时间线下方（长表单可折叠），不再弹模态框；
+  用户确认 / 取消 / 选择目标 / 补关键词 / 提交修改会记录在步骤 `decision` 里，
+  并随进度快照回看；
+- 进度：任务终态的助手消息把进度快照（步骤 + 确认记录）写进 `meta_data.progress`，
+  前端渲染为可折叠卡片，刷新 / 切换会话后仍可回看；
 - 重启：应用启动时把残留 `running` / `waiting_confirm` 任务标记失败（ADR 0005），不续跑；
 - 测试：`uv run pytest`（外部依赖全部 mock），真实 Dify 链路冒烟用
   `uv run pytest tests/test_agent_integration.py --run-integration`。

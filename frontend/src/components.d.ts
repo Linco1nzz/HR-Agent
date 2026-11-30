@@ -11,7 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
-    AgentConfirmDialog: typeof import('./components/AgentConfirmDialog.vue')['default']
+    AgentConfirmCard: typeof import('./components/AgentConfirmCard.vue')['default']
     AgentProgressCard: typeof import('./components/AgentProgressCard.vue')['default']
     AgentStepTimeline: typeof import('./components/AgentStepTimeline.vue')['default']
     BaseChart: typeof import('./components/BaseChart.vue')['default']
