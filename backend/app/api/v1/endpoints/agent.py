@@ -236,9 +236,36 @@ async def confirm_task(
         )
 
     pending = task.pending_confirm
-    if payload.action is AgentConfirmAction.CONFIRM and payload.params:
-        merged = {**pending.get("args", {}), **payload.params}
-        registry.validate_tool_args(str(pending.get("tool")), merged)
+    kind = str(pending.get("kind") or "confirm")
+    if payload.action is AgentConfirmAction.CONFIRM:
+        params = payload.params or {}
+        if kind == "select_target":
+            if not params.get("resource_id"):
+                raise BadRequestError("请选择目标资源", details={"kind": kind})
+            try:
+                UUID(str(params["resource_id"]))
+            except ValueError as exc:
+                raise BadRequestError("目标资源 ID 不合法", details={"kind": kind}) from exc
+        elif kind == "retry_target":
+            keyword = params.get("keyword")
+            if not isinstance(keyword, str) or not keyword.strip():
+                raise BadRequestError("请补充关键词", details={"kind": kind})
+        elif kind == "edit_form":
+            field = params.get("field")
+            value = params.get("value")
+            if not isinstance(field, str) or not field.strip():
+                raise BadRequestError("请选择要修改的字段", details={"kind": kind})
+            if not isinstance(value, str) or not value.strip():
+                raise BadRequestError("请输入新的值", details={"kind": kind})
+            instruction = params.get("instruction")
+            if instruction is not None and not isinstance(instruction, str):
+                raise BadRequestError("修改说明必须是文本", details={"kind": kind})
+        elif params:
+            merged = {**pending.get("args", {}), **params}
+            registry.validate_tool_args(str(pending.get("tool")), merged)
+        target_arg = pending.get("target_arg")
+        if kind == "confirm" and target_arg and not params.get(target_arg):
+            raise BadRequestError("请选择目标资源", details={"kind": kind})
 
     background_tasks.add_task(
         worker.resume_agent,

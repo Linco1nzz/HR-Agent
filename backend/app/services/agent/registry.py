@@ -53,7 +53,9 @@ class GenerateJdParams(ToolParams):
 class GenerateCriteriaParams(ToolParams):
     """根据已保存的 JD 生成评分标准。"""
 
-    job_description_id: UUID = Field(description="已保存的 JD ID")
+    job_description_id: UUID | None = Field(
+        default=None, description="已保存的 JD ID（由定位步骤绑定）"
+    )
     title: str | None = Field(default=None, max_length=255, description="标题（可选）")
     total_score: str = Field(default="100", max_length=20, description="总分")
     instructions: str | None = Field(default=None, max_length=2_000, description="额外要求")
@@ -62,14 +64,18 @@ class GenerateCriteriaParams(ToolParams):
 class GenerateInterviewParams(ToolParams):
     """根据简历评估记录生成面试方案。"""
 
-    resume_evaluation_id: UUID = Field(description="简历评估记录 ID")
+    resume_evaluation_id: UUID | None = Field(
+        default=None, description="简历评估记录 ID（由定位步骤绑定）"
+    )
     instructions: str | None = Field(default=None, max_length=2_000, description="额外要求")
 
 
 class ScoreResumeParams(ToolParams):
     """简历评分：对已有简历重评，或对表单内新上传的简历评分。"""
 
-    job_description_id: UUID = Field(description="目标 JD ID")
+    job_description_id: UUID | None = Field(
+        default=None, description="目标 JD ID（由定位步骤绑定）"
+    )
     resume_evaluation_id: UUID | None = Field(default=None, description="已有简历记录 ID")
     upload_id: str | None = Field(default=None, max_length=64, description="表单内上传的简历标识")
 
@@ -89,6 +95,39 @@ class QueryResourceParams(ToolParams):
     limit: int = Field(default=8, ge=1, le=20, description="返回条数上限")
 
 
+class ResolveResourceParams(ToolParams):
+    """定位唯一目标：优先最近产物，其次按关键字检索。"""
+
+    resource: QueryResourceType = Field(description="要定位的资源类型")
+    keyword: str | None = Field(default=None, max_length=100, description="标题 / 关键字")
+    scope: Literal["recent", "any"] = Field(
+        default="recent", description="recent 优先最近产物，any 只按关键字检索"
+    )
+    limit: int = Field(default=8, ge=1, le=20, description="候选条数上限")
+
+
+class RewriteResourceParams(ToolParams):
+    """读取目标资源并按指令改写正文（不落库，结果仍需确认）。"""
+
+    resource: ResourceType = Field(description="资源类型")
+    resource_id: UUID | None = Field(
+        default=None, description="目标资源 ID（由定位步骤绑定，禁止编造）"
+    )
+    instruction: str | None = Field(
+        default=None, max_length=4_000, description="改写要求（可由收集步骤绑定）"
+    )
+
+
+class CollectEditParams(ToolParams):
+    """挂起表单，收集「改哪个字段、改成什么」。"""
+
+    resource: ResourceType = Field(description="资源类型")
+    resource_id: UUID | None = Field(
+        default=None, description="目标资源 ID（由定位步骤绑定，禁止编造）"
+    )
+    field: str | None = Field(default=None, max_length=50, description="建议修改的字段")
+
+
 class SaveResourceParams(ToolParams):
     """把生成结果落库（确认卡片的参数即保存字段）。"""
 
@@ -106,7 +145,9 @@ class EditResourceParams(ToolParams):
     """编辑已保存资源（确认卡片可修改目标与字段）。"""
 
     resource: ResourceType = Field(description="资源类型")
-    resource_id: UUID = Field(description="资源 ID")
+    resource_id: UUID | None = Field(
+        default=None, description="资源 ID（由定位步骤绑定，禁止编造）"
+    )
     data: dict[str, Any] = Field(default_factory=dict, description="要修改的字段")
 
     @model_validator(mode="after")
@@ -120,7 +161,9 @@ class DeleteResourceParams(ToolParams):
     """删除（软删除）已保存资源；确认卡片只读，防止误改目标。"""
 
     resource: ResourceType = Field(description="资源类型")
-    resource_id: UUID = Field(description="资源 ID")
+    resource_id: UUID | None = Field(
+        default=None, description="资源 ID（由定位步骤绑定，禁止编造）"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +178,10 @@ class ToolSpec:
     require_confirm: bool
     #: 确认卡片是否允许修改参数
     editable: bool
+    #: 目标资源字段名：该参数由「定位步骤」绑定，计划阶段允许缺省
+    target_arg: str | None = None
+    #: 期望的目标资源类型（None 表示由 args.resource 决定）
+    target_resource: QueryResourceType | None = None
 
 
 #: 工具注册表：SPEC 的 AVAILABLE_TOOLS 由它派生。
@@ -154,6 +201,8 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=GenerateCriteriaParams,
         require_confirm=False,
         editable=False,
+        target_arg="job_description_id",
+        target_resource="jd",
     ),
     "generate_interview": ToolSpec(
         name="generate_interview",
@@ -162,6 +211,8 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=GenerateInterviewParams,
         require_confirm=False,
         editable=False,
+        target_arg="resume_evaluation_id",
+        target_resource="resume_evaluation",
     ),
     "score_resume": ToolSpec(
         name="score_resume",
@@ -170,6 +221,8 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=ScoreResumeParams,
         require_confirm=True,
         editable=True,
+        target_arg="job_description_id",
+        target_resource="jd",
     ),
     "query_resource": ToolSpec(
         name="query_resource",
@@ -178,6 +231,39 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=QueryResourceParams,
         require_confirm=False,
         editable=False,
+    ),
+    "resolve_resource": ToolSpec(
+        name="resolve_resource",
+        name_cn="定位资源",
+        description=(
+            "按最近产物或关键字定位唯一目标资源；唯一命中时绑定 ID，多候选 / 无命中时"
+            "挂起让用户选择或补充关键字。写操作前应先执行这一步。"
+        ),
+        params_model=ResolveResourceParams,
+        require_confirm=False,
+        editable=False,
+    ),
+    "collect_edit": ToolSpec(
+        name="collect_edit",
+        name_cn="确定修改内容",
+        description=(
+            "挂起表单收集「改哪个字段、改成什么」；确认后产出修改要求，交给 rewrite_resource。"
+        ),
+        params_model=CollectEditParams,
+        require_confirm=False,
+        editable=False,
+        target_arg="resource_id",
+    ),
+    "rewrite_resource": ToolSpec(
+        name="rewrite_resource",
+        name_cn="改写资源",
+        description=(
+            "读取目标资源正文并按指令改写（不落库）；改写结果会自动追加一个保存确认步骤。"
+        ),
+        params_model=RewriteResourceParams,
+        require_confirm=False,
+        editable=False,
+        target_arg="resource_id",
     ),
     "save_resource": ToolSpec(
         name="save_resource",
@@ -194,6 +280,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=EditResourceParams,
         require_confirm=True,
         editable=True,
+        target_arg="resource_id",
     ),
     "delete_resource": ToolSpec(
         name="delete_resource",
@@ -202,6 +289,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=DeleteResourceParams,
         require_confirm=True,
         editable=False,
+        target_arg="resource_id",
     ),
 }
 
@@ -246,6 +334,8 @@ def tool_catalog() -> list[dict[str, Any]]:
             "name_cn": spec.name_cn,
             "description": spec.description,
             "require_confirm": spec.require_confirm,
+            "target_arg": spec.target_arg,
+            "target_resource": spec.target_resource,
             "parameters": spec.params_model.model_json_schema(),
         }
         for spec in TOOL_SPECS.values()

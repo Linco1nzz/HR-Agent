@@ -14,6 +14,16 @@ from app.schemas.agent import AgentStepStatus, AgentTaskStatus
 from app.services.agent import events, tools, worker
 
 
+class FakeScalars:
+    """Fake ``db.scalars`` 返回值。"""
+
+    def __init__(self, rows: list[Any]) -> None:
+        self.rows = rows
+
+    def all(self) -> list[Any]:
+        return self.rows
+
+
 class FakeSession:
     """覆盖 Worker 写任务状态与落助手消息所需的 AsyncSession 子集。"""
 
@@ -32,6 +42,9 @@ class FakeSession:
 
     async def scalar(self, statement: Any) -> Any:  # noqa: ARG002 - 不解析查询
         return self.scalar_value
+
+    async def scalars(self, statement: Any) -> FakeScalars:  # noqa: ARG002 - 不解析查询
+        return FakeScalars([])
 
     def add(self, obj: Any) -> None:
         self.added.append(obj)
@@ -107,6 +120,11 @@ def make_step(
     status: str = AgentStepStatus.PENDING.value,
     args: dict[str, Any] | None = None,
     content: str | None = None,
+    target: dict[str, Any] | None = None,
+    data: dict[str, Any] | None = None,
+    diff: list[dict[str, Any]] | None = None,
+    binds: dict[str, Any] | None = None,
+    editable: bool = True,
 ) -> dict[str, Any]:
     """构造步骤快照。"""
     return {
@@ -116,10 +134,14 @@ def make_step(
         "status": status,
         "args": args or {},
         "summary": "",
+        "target": target,
+        "binds": binds,
+        "diff": diff,
+        "data": data,
         "result_preview": None,
         "content": content,
         "error": None,
-        "editable": True,
+        "editable": editable,
     }
 
 
@@ -160,9 +182,13 @@ async def test_generation_appends_save_confirmation(
         return tools.ToolResult(
             content="评分标准正文",
             preview="评分标准摘要",
-            save_payload={
-                "resource": "scoring_criteria",
-                "data": {"title": "产品经理评分标准", "content": "评分标准正文"},
+            next_step={
+                "tool": "save_resource",
+                "args": {
+                    "resource": "scoring_criteria",
+                    "data": {"title": "产品经理评分标准", "content": "评分标准正文"},
+                },
+                "summary": "即将保存评分标准",
             },
         )
 
@@ -200,6 +226,432 @@ async def test_step_failure_fails_task(
     assert task.error_message == "Dify 不可用"
     assert published.names[-1] == "task_end"
     assert db.added  # 助手失败消息已落库
+
+
+# ---------------------------------------------------------------------------
+# 目标定位与绑定（ADR 0009）
+# ---------------------------------------------------------------------------
+class FakeAdapter:
+    """替代 resources.ResourceAdapter：只提供标题解析。"""
+
+    label = "JD"
+
+    async def get_record(self, db: Any, resource_id: Any) -> Any:  # noqa: ARG002
+        class Record:
+            id = resource_id
+            title = "算法工程师"
+
+        return Record()
+
+    def title_of(self, record: Any) -> str:
+        return str(record.title)
+
+
+async def test_resolve_unique_binds_next_edit(
+    monkeypatch: pytest.MonkeyPatch,
+    published: PublishedEvents,
+) -> None:
+    """唯一命中自动绑定；后续写步骤进入确认，不再要求用户选目标。"""
+    jd_id = str(uuid4())
+
+    async def fake_execute(name: str, args: dict[str, Any], **kwargs: Any) -> tools.ToolResult:
+        if name == "resolve_resource":
+            return tools.ToolResult(
+                content="已定位JD：算法工程师",
+                preview="已定位JD：算法工程师",
+                data={
+                    "resource": "jd",
+                    "candidates": [{"id": jd_id, "title": "算法工程师"}],
+                    "bound": {"id": jd_id, "title": "算法工程师"},
+                },
+            )
+        return tools.ToolResult(content="已更新", preview="已更新")
+
+    monkeypatch.setattr(tools, "execute_tool", fake_execute)
+    task = make_task(
+        steps=[
+            make_step(0, "resolve_resource", args={"resource": "jd"}),
+            make_step(
+                1,
+                "edit_resource",
+                args={"resource": "jd", "data": {"location": "深圳"}},
+                target={"ref": 0},
+            ),
+        ]
+    )
+    db = FakeSession(task)
+
+    await worker._advance(db, task, 0)
+
+    assert task.steps[0]["status"] == AgentStepStatus.COMPLETED.value
+    assert task.steps[1]["args"]["resource_id"] == jd_id
+    assert task.status == AgentTaskStatus.WAITING_CONFIRM.value
+    assert task.pending_confirm is not None
+    assert task.pending_confirm["tool"] == "edit_resource"
+
+
+async def test_resolve_ambiguous_defers_target_to_confirm_card(
+    monkeypatch: pytest.MonkeyPatch,
+    published: PublishedEvents,
+) -> None:
+    """无改写的写操作：多候选并进确认卡片，少一次等待。"""
+    candidates = [
+        {"id": str(uuid4()), "title": "算法工程师"},
+        {"id": str(uuid4()), "title": "算法工程师（高级）"},
+    ]
+
+    async def fake_execute(name: str, args: dict[str, Any], **kwargs: Any) -> tools.ToolResult:
+        assert name == "resolve_resource"
+        return tools.ToolResult(
+            content="找到 2 个 JD",
+            preview="找到 2 个 JD",
+            data={"resource": "jd", "candidates": candidates, "bound": None},
+            pending={
+                "kind": "select_target",
+                "resource": "jd",
+                "summary": "请选择要操作的 JD",
+                "candidates": candidates,
+            },
+        )
+
+    monkeypatch.setattr(tools, "execute_tool", fake_execute)
+    task = make_task(
+        steps=[
+            make_step(0, "resolve_resource", args={"resource": "jd"}),
+            make_step(
+                1,
+                "delete_resource",
+                args={"resource": "jd"},
+                target={"ref": 0},
+                editable=False,
+            ),
+        ]
+    )
+    db = FakeSession(task)
+
+    await worker._advance(db, task, 0)
+
+    assert task.steps[0]["status"] == AgentStepStatus.COMPLETED.value
+    assert task.status == AgentTaskStatus.WAITING_CONFIRM.value
+    assert task.pending_confirm is not None
+    assert task.pending_confirm["kind"] == "confirm"
+    assert len(task.pending_confirm["candidates"]) == 2
+    assert task.pending_confirm["target_arg"] == "resource_id"
+    assert "resource_id" not in task.steps[1]["args"]
+
+
+async def test_resolve_ambiguous_rewrite_keeps_selection_gate(
+    monkeypatch: pytest.MonkeyPatch,
+    published: PublishedEvents,
+) -> None:
+    """改写必须先选目标（选完才能改写），不并入确认卡片。"""
+    candidates = [
+        {"id": str(uuid4()), "title": "算法工程师"},
+        {"id": str(uuid4()), "title": "算法工程师（高级）"},
+    ]
+
+    async def fake_execute(name: str, args: dict[str, Any], **kwargs: Any) -> tools.ToolResult:
+        return tools.ToolResult(
+            content="找到 2 个 JD",
+            preview="找到 2 个 JD",
+            data={"resource": "jd", "candidates": candidates, "bound": None},
+            pending={
+                "kind": "select_target",
+                "resource": "jd",
+                "summary": "请选择要操作的 JD",
+                "candidates": candidates,
+            },
+        )
+
+    monkeypatch.setattr(tools, "execute_tool", fake_execute)
+    task = make_task(
+        steps=[
+            make_step(0, "resolve_resource", args={"resource": "jd"}),
+            make_step(
+                1,
+                "rewrite_resource",
+                args={"resource": "jd", "instruction": "把 base 地改为深圳"},
+                target={"ref": 0},
+            ),
+        ]
+    )
+    db = FakeSession(task)
+
+    await worker._advance(db, task, 0)
+
+    assert task.status == AgentTaskStatus.WAITING_CONFIRM.value
+    assert task.pending_confirm is not None
+    assert task.pending_confirm["kind"] == "select_target"
+
+
+async def test_edit_form_resume_feeds_rewrite(
+    monkeypatch: pytest.MonkeyPatch,
+    published: PublishedEvents,
+) -> None:
+    """表单提交的字段/新值写入步骤数据，rewrite 通过 bind 拿到 instruction。"""
+    jd_id = str(uuid4())
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_execute(name: str, args: dict[str, Any], **kwargs: Any) -> tools.ToolResult:
+        calls.append((name, dict(args)))
+        return tools.ToolResult(content="新正文", preview="新正文")
+
+    monkeypatch.setattr(tools, "execute_tool", fake_execute)
+    task = make_task(
+        status=AgentTaskStatus.WAITING_CONFIRM.value,
+        steps=[
+            make_step(
+                0,
+                "resolve_resource",
+                status="completed",
+                data={"resource": "jd", "bound": {"id": jd_id, "title": "算法工程师"}},
+            ),
+            make_step(
+                1,
+                "collect_edit",
+                status="waiting_confirm",
+                args={"resource": "jd", "field": "salary_range"},
+                target={"ref": 0},
+            ),
+            make_step(
+                2,
+                "rewrite_resource",
+                args={"resource": "jd"},
+                target={"ref": 0},
+                binds={"instruction": {"ref": 1, "key": "instruction"}},
+            ),
+        ],
+        pending_confirm={
+            "kind": "edit_form",
+            "step_index": 1,
+            "tool": "collect_edit",
+            "name": "确定修改内容",
+            "summary": "请确定要修改的 JD 内容",
+            "args": {"resource": "jd", "field": "salary_range"},
+            "editable": False,
+            "resource": "jd",
+            "candidates": [],
+            "target_arg": "resource_id",
+            "diff": None,
+            "target": {"id": jd_id, "title": "算法工程师"},
+            "fields": [
+                {"key": "salary_range", "label": "薪资范围", "value": "10-20K"},
+                {"key": "location", "label": "工作地点", "value": "长沙"},
+            ],
+            "suggested_field": "salary_range",
+        },
+    )
+    db = FakeSession(task)
+    monkeypatch.setattr(worker, "SessionLocal", FakeSessionFactory(db))
+
+    await worker._resume_agent(
+        task.id,
+        "confirm",
+        {"field": "salary_range", "value": "20-30K"},
+    )
+
+    assert task.steps[1]["status"] == AgentStepStatus.COMPLETED.value
+    assert task.steps[1]["data"]["instruction"] == "把薪资范围改为20-30K"
+    assert calls and calls[0][0] == "rewrite_resource"
+    assert calls[0][1]["instruction"] == "把薪资范围改为20-30K"
+    assert calls[0][1]["resource_id"] == jd_id
+    assert task.status == AgentTaskStatus.COMPLETED.value
+
+
+async def test_resume_select_target_binds_id(
+    monkeypatch: pytest.MonkeyPatch,
+    published: PublishedEvents,
+) -> None:
+    """用户选定目标后写回 bindings，后续步骤继续执行。"""
+    jd_id = uuid4()
+    task = make_task(
+        status=AgentTaskStatus.WAITING_CONFIRM.value,
+        steps=[
+            make_step(
+                0,
+                "resolve_resource",
+                status="waiting_confirm",
+                args={"resource": "jd"},
+            ),
+            make_step(
+                1,
+                "edit_resource",
+                args={"resource": "jd", "data": {"location": "深圳"}},
+                target={"ref": 0},
+            ),
+        ],
+        pending_confirm={
+            "kind": "select_target",
+            "step_index": 0,
+            "tool": "resolve_resource",
+            "name": "定位资源",
+            "summary": "请选择要操作的 JD",
+            "args": {"resource": "jd"},
+            "editable": False,
+            "resource": "jd",
+            "candidates": [{"id": str(jd_id), "title": "算法工程师"}],
+            "target_arg": None,
+            "diff": None,
+        },
+    )
+    db = FakeSession(task)
+    monkeypatch.setattr(worker, "SessionLocal", FakeSessionFactory(db))
+    monkeypatch.setattr(worker.resources, "get_adapter", lambda name: FakeAdapter())
+
+    await worker._resume_agent(task.id, "confirm", {"resource_id": str(jd_id)})
+
+    assert task.steps[0]["status"] == AgentStepStatus.COMPLETED.value
+    assert task.steps[0]["data"]["bound"]["id"] == str(jd_id)
+    assert task.steps[1]["args"]["resource_id"] == str(jd_id)
+    assert task.pending_confirm is not None
+    assert task.pending_confirm["tool"] == "edit_resource"
+
+
+async def test_resume_retry_target_reruns_resolve(
+    monkeypatch: pytest.MonkeyPatch,
+    published: PublishedEvents,
+) -> None:
+    """没找到目标时，用户补关键词后在同一任务里重跑定位。"""
+    jd_id = str(uuid4())
+
+    async def fake_execute(name: str, args: dict[str, Any], **kwargs: Any) -> tools.ToolResult:
+        assert args["keyword"] == "算法"
+        return tools.ToolResult(
+            content="已定位JD：算法工程师",
+            preview="已定位JD：算法工程师",
+            data={
+                "resource": "jd",
+                "candidates": [{"id": jd_id, "title": "算法工程师"}],
+                "bound": {"id": jd_id, "title": "算法工程师"},
+            },
+        )
+
+    monkeypatch.setattr(tools, "execute_tool", fake_execute)
+    task = make_task(
+        status=AgentTaskStatus.WAITING_CONFIRM.value,
+        steps=[make_step(0, "resolve_resource", status="waiting_confirm", args={"resource": "jd"})],
+        pending_confirm={
+            "kind": "retry_target",
+            "step_index": 0,
+            "tool": "resolve_resource",
+            "name": "定位资源",
+            "summary": "没有找到匹配的 JD",
+            "args": {"resource": "jd"},
+            "editable": False,
+            "resource": "jd",
+            "candidates": [],
+            "target_arg": None,
+            "diff": None,
+        },
+    )
+    db = FakeSession(task)
+    monkeypatch.setattr(worker, "SessionLocal", FakeSessionFactory(db))
+
+    await worker._resume_agent(task.id, "confirm", {"keyword": "算法"})
+
+    assert task.steps[0]["args"]["keyword"] == "算法"
+    assert task.steps[0]["status"] == AgentStepStatus.COMPLETED.value
+    assert task.status == AgentTaskStatus.COMPLETED.value
+
+
+async def test_rewrite_appends_diff_confirm_and_resumes(
+    monkeypatch: pytest.MonkeyPatch,
+    published: PublishedEvents,
+) -> None:
+    """改写结果追加 edit 步骤，确认卡片带 diff，确认后落库并结束。"""
+    jd_id = str(uuid4())
+
+    async def fake_execute(name: str, args: dict[str, Any], **kwargs: Any) -> tools.ToolResult:
+        if name == "resolve_resource":
+            return tools.ToolResult(
+                content="已定位JD：算法工程师",
+                preview="已定位JD：算法工程师",
+                data={
+                    "resource": "jd",
+                    "candidates": [{"id": jd_id, "title": "算法工程师"}],
+                    "bound": {"id": jd_id, "title": "算法工程师"},
+                },
+            )
+        if name == "rewrite_resource":
+            return tools.ToolResult(
+                content="工作地点：深圳\n职位描述正文",
+                preview="工作地点：深圳",
+                data={"resource": "jd", "id": jd_id, "title": "算法工程师"},
+                next_step={
+                    "tool": "edit_resource",
+                    "args": {
+                        "resource": "jd",
+                        "resource_id": jd_id,
+                        "data": {"location": "深圳", "content": "工作地点：深圳\n职位描述正文"},
+                    },
+                    "summary": "即将保存JD修改：算法工程师",
+                    "diff": [{"field": "location", "before": "长沙", "after": "深圳"}],
+                },
+            )
+        return tools.ToolResult(
+            content="已更新JD：算法工程师",
+            preview="已更新JD：算法工程师",
+            data={"resource": "jd", "id": jd_id, "title": "算法工程师"},
+        )
+
+    monkeypatch.setattr(tools, "execute_tool", fake_execute)
+    task = make_task(
+        steps=[
+            make_step(0, "resolve_resource", args={"resource": "jd"}),
+            make_step(
+                1,
+                "rewrite_resource",
+                args={"resource": "jd", "instruction": "把 base 地改为深圳"},
+                target={"ref": 0},
+            ),
+        ]
+    )
+    db = FakeSession(task)
+
+    await worker._advance(db, task, 0)
+
+    assert len(task.steps) == 3
+    assert task.steps[2]["tool"] == "edit_resource"
+    assert task.steps[2]["diff"][0]["after"] == "深圳"
+    assert task.status == AgentTaskStatus.WAITING_CONFIRM.value
+    assert task.pending_confirm is not None
+    assert task.pending_confirm["diff"][0]["field"] == "location"
+
+    monkeypatch.setattr(worker, "SessionLocal", FakeSessionFactory(db))
+    await worker._resume_agent(
+        task.id,
+        "confirm",
+        {
+            "resource": "jd",
+            "resource_id": jd_id,
+            "data": {"location": "深圳", "content": "工作地点：深圳\n职位描述正文"},
+        },
+    )
+
+    assert task.status == AgentTaskStatus.COMPLETED.value
+    assert task.steps[2]["status"] == AgentStepStatus.COMPLETED.value
+
+
+def test_progress_snapshot_contains_steps() -> None:
+    """进度卡快照包含任务、耗时与步骤摘要。"""
+    task = _pending_save_task()
+    snapshot = worker._progress_snapshot(task, AgentTaskStatus.WAITING_CONFIRM)
+
+    assert snapshot["task_id"] == str(task.id)
+    assert snapshot["status"] == AgentTaskStatus.WAITING_CONFIRM.value
+    assert isinstance(snapshot["duration_seconds"], int)
+    assert len(snapshot["steps"]) == 2
+
+
+async def test_assistant_message_persists_progress(published: PublishedEvents) -> None:
+    """助手消息的 meta_data 带进度快照，刷新后仍可展开。"""
+    task = _pending_save_task()
+    db = FakeSession(task)
+
+    await worker._write_assistant_message(db, task, AgentTaskStatus.WAITING_CONFIRM)
+
+    record = db.added[-1]
+    assert record.meta_data["progress"]["task_id"] == str(task.id)
 
 
 # ---------------------------------------------------------------------------

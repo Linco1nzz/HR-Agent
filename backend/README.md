@@ -570,7 +570,7 @@ SSE 事件序列：`meta`（消息 id / 路由 / 改写 / 关键词）→ `sourc
 - 表单内上传简历：`POST /api/v1/agent/uploads/resume`（只解析，不评分）；
 - 任务快照：`GET /api/v1/agent/tasks/{task_id}`。
 
-工具注册表位于 `app/services/agent/registry.py`（8 个工具，参数为独立 Pydantic schema）：
+工具注册表位于 `app/services/agent/registry.py`（11 个工具，参数为独立 Pydantic schema）：
 
 | 工具 | 说明 | 需确认 | 卡片可编辑 |
 | --- | --- | --- | --- |
@@ -579,14 +579,31 @@ SSE 事件序列：`meta`（消息 id / 路由 / 改写 / 关键词）→ `sourc
 | `generate_interview` | 生成面试方案 | 否 | - |
 | `score_resume` | 简历评分（已有简历或表单内上传） | 是 | 是 |
 | `query_resource` | 只读查询 JD / 评分标准 / 简历 / 面试方案 | 否 | - |
+| `resolve_resource` | 定位目标：最近产物优先，唯一命中绑定，多候选 / 无命中挂起 | 否 | - |
+| `collect_edit` | 确定修改内容：挂起表单收集字段与新值 | 否 | - |
+| `rewrite_resource` | 读取原文并按指令改写正文（不落库，追加保存确认） | 否 | - |
 | `save_resource` | 生成结果落库 | 是 | 是 |
 | `edit_resource` | 编辑资源 | 是 | 是 |
 | `delete_resource` | 软删除（归档）资源 | 是 | 否 |
 
-- 规划：`app/services/agent/planner.py` 复用 DeepSeek 输出严格 JSON 并做白名单 + schema 校验，
-  模型不可用 / 输出非法 / 超时降级为关键词规则；
+- 规划：`app/services/agent/planner.py` 复用 DeepSeek 输出严格 JSON（`intent` + 步骤 +
+  `target.ref` / `bind`）并做白名单 / schema / 引用校验，模型不可用或输出非法时降级为关键词规则；
+  写意图（edit / delete / save）的计划缺少写步骤会被拒绝（ADR 0009）；
+- 目标绑定：写步骤不写死 UUID，用 `target.ref` 引用前序 `resolve_resource`；执行前由
+  Worker 绑定并重新校验参数。多候选 / 0 命中分别挂起 `select_target` / `retry_target`；
+  删除与纯字段编辑把选目标并入确认卡片（`pending_confirm.candidates`）；
+- 分步修改：用户只说字段没给新值（如「我想修改薪资」）时，计划固定为
+  `resolve_resource → collect_edit → rewrite_resource`；`collect_edit` 挂起
+  `edit_form`，表单提交的字段 / 新值写入步骤 `data`，`rewrite` 通过 `bind` 取
+  `instruction` 后改写并追加保存确认；
+- 改写：`rewrite_resource` 读原文 → LLM 只改相关部分 → 追加 `edit_resource` 确认步骤，
+  确认卡片展示字段 diff，落库前必须确认（ADR 0007）；
+- 上下文：Worker 把最近 10 条消息与最近 3 个任务的产物摘要注入 Planner，供「这个 / 刚才
+  那个」消歧；页面选中资源本期只预留 `POST /agent/chat` 的 `context` 字段；
 - 执行：`app/services/agent/worker.py` 每步自建 `AsyncSession`，需确认的步骤落库后直接退出，
   等待确认接口唤醒续跑；生成类结果会追加 `save_resource` 确认步骤；
+- 进度：任务终态的助手消息把进度快照写进 `meta_data.progress`，前端渲染为可折叠卡片，
+  刷新 / 切换会话后仍可回看；
 - 重启：应用启动时把残留 `running` / `waiting_confirm` 任务标记失败（ADR 0005），不续跑；
 - 测试：`uv run pytest`（外部依赖全部 mock），真实 Dify 链路冒烟用
   `uv run pytest tests/test_agent_integration.py --run-integration`。

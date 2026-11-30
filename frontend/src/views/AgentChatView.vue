@@ -99,7 +99,9 @@ const currentTask = computed(() => {
   if (!task || task.conversation_id !== activeId.value) return null
   return task
 })
-const showRunCard = computed(() => Boolean(currentTask.value) || awaitingTask.value)
+const showRunCard = computed(
+  () => awaitingTask.value || Boolean(currentTask.value && !agentStore.isTerminal),
+)
 const runStatus = computed(() => RUN_STATUS[agentStore.status ?? 'created'])
 const runStreamingText = computed(() => (showRunCard.value ? agentStore.streamingText : ''))
 

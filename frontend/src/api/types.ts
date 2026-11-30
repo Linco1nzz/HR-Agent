@@ -563,6 +563,34 @@ export type AgentStepStatus =
 /** 确认动作：执行 / 取消整个任务。 */
 export type AgentConfirmAction = 'confirm' | 'cancel'
 
+/** 挂起类型：普通确认 / 选目标 / 补关键词重试 / 填修改内容。 */
+export type AgentPendingKind = 'confirm' | 'select_target' | 'retry_target' | 'edit_form'
+
+/** 目标引用：指向更早的定位步骤。 */
+export interface AgentStepTarget {
+  ref: number
+}
+
+/** 改写结果的字段级变更。 */
+export interface AgentFieldDiff {
+  field: string
+  before: string | null
+  after: string | null
+}
+
+/** 定位候选。 */
+export interface AgentCandidate {
+  id: string
+  title: string
+}
+
+/** 「确定修改内容」表单里的一个可编辑字段。 */
+export interface AgentEditField {
+  key: string
+  label: string
+  value: string
+}
+
 /** 一个步骤的执行快照。 */
 export interface AgentStep {
   step_index: number
@@ -571,6 +599,8 @@ export interface AgentStep {
   status: AgentStepStatus
   args: Record<string, unknown>
   summary: string
+  target: AgentStepTarget | null
+  diff: AgentFieldDiff[] | null
   result_preview: string | null
   content: string | null
   error: string | null
@@ -585,6 +615,31 @@ export interface AgentConfirm {
   summary: string
   args: Record<string, unknown>
   editable: boolean
+  kind: AgentPendingKind
+  resource: string | null
+  candidates: AgentCandidate[]
+  target_arg: string | null
+  diff: AgentFieldDiff[] | null
+  target: AgentCandidate | null
+  fields: AgentEditField[]
+  suggested_field: string | null
+}
+
+/** 消息级进度卡快照（assistant 消息 meta_data.progress）。 */
+export interface AgentProgressStep {
+  step_index: number
+  tool: string
+  name: string
+  summary: string
+  status: AgentStepStatus
+  result_preview: string | null
+}
+
+export interface AgentProgress {
+  task_id: string
+  status: AgentTaskStatus
+  duration_seconds: number
+  steps: AgentProgressStep[]
 }
 
 /** 任务详情：SSE 首帧与刷新恢复共用。 */
@@ -604,6 +659,8 @@ export interface AgentTaskRead {
 export interface AgentChatPayload {
   conversation_id: string
   content: string
+  /** 预留：前端当前上下文（如选中的资源），本期后端不参与规划。 */
+  context?: Record<string, unknown> | null
 }
 
 export interface AgentChatResponse {

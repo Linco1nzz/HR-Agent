@@ -85,6 +85,66 @@ const resourceType = computed(() => {
 })
 const resourceLabel = computed(() => RESOURCE_LABELS[resourceType.value] ?? '资源')
 
+/** 挂起类型：select_target / retry_target 走专用表单，其余是普通确认。 */
+const pendingKind = computed(() => props.pending?.kind ?? 'confirm')
+const isSelectTarget = computed(() => pendingKind.value === 'select_target')
+const isRetryTarget = computed(() => pendingKind.value === 'retry_target')
+const candidates = computed(() => props.pending?.candidates ?? [])
+const targetArg = computed(() => props.pending?.target_arg ?? '')
+const selectedTargetId = ref('')
+const retryKeyword = ref('')
+const editField = ref('')
+const editValue = ref('')
+const editInstruction = ref('')
+const diffRows = computed(() => props.pending?.diff ?? [])
+
+const isEditForm = computed(() => pendingKind.value === 'edit_form')
+const editFields = computed(() => props.pending?.fields ?? [])
+const currentFieldValue = computed(
+  () => editFields.value.find((item) => item.key === editField.value)?.value ?? '',
+)
+
+const FIELD_LABELS: Record<string, string> = {
+  title: '标题',
+  department: '所属部门',
+  location: '工作地点',
+  salary_range: '薪资范围',
+  experience_level: '经验要求',
+  education: '学历要求',
+  job_type: '工作类型',
+  skills: '技能要求',
+  requirements: '职位要求',
+  content: '正文',
+  total_score: '总分',
+  job_title: '职位名称',
+  candidate_name: '候选人姓名',
+  candidate_position: '应聘职位',
+}
+
+function fieldLabel(field: string): string {
+  return FIELD_LABELS[field] ?? field
+}
+
+/** 目标未绑定（多候选并入确认卡）时必选。 */
+const needsTarget = computed(
+  () =>
+    Boolean(targetArg.value) &&
+    candidates.value.length > 0 &&
+    !pendingArgs.value[targetArg.value],
+)
+
+const confirmLabel = computed(() => {
+  if (isSelectTarget.value) return '选择并继续'
+  if (isRetryTarget.value) return '重新查找'
+  if (isEditForm.value) return '下一步：改写'
+  return isDelete.value ? '确认删除' : '确认执行'
+})
+
+/** 只展示本次变更里出现的字段。 */
+function hasField(key: string): boolean {
+  return key in baseData.value
+}
+
 const argsText = computed(() => JSON.stringify(props.pending?.args ?? {}, null, 2))
 
 function asText(value: unknown): string {
@@ -132,6 +192,11 @@ function resetForm(): void {
   form.candidate_position = ''
   baseData.value = {}
   resourceId.value = ''
+  selectedTargetId.value = ''
+  retryKeyword.value = ''
+  editField.value = ''
+  editValue.value = ''
+  editInstruction.value = ''
   void nextTick(() => formRef.value?.clearValidate())
 }
 
@@ -141,6 +206,19 @@ function syncFromPending(): void {
   const pending = props.pending
   if (!pending) return
   const args = pending.args
+
+  if (pending.kind === 'select_target') {
+    if (pending.candidates.length === 1) selectedTargetId.value = pending.candidates[0].id
+    return
+  }
+  if (pending.kind === 'retry_target') return
+  if (pending.kind === 'edit_form') {
+    const fields = pending.fields ?? []
+    editField.value = pending.suggested_field || fields[0]?.key || ''
+    editValue.value = ''
+    editInstruction.value = ''
+    return
+  }
 
   if (pending.tool === 'generate_jd') {
     form.title = asText(args.title)
@@ -172,9 +250,20 @@ function syncFromPending(): void {
   if (pending.tool === 'save_resource' || pending.tool === 'edit_resource') {
     baseData.value = asRecord(args.data)
     if (pending.tool === 'edit_resource') resourceId.value = asText(args.resource_id)
+    if (pending.candidates.length === 1) {
+      selectedTargetId.value = pending.candidates[0].id
+    } else if (pending.target_arg) {
+      selectedTargetId.value = asText(args[pending.target_arg])
+    }
     if (resourceType.value === 'jd') {
       form.title = asText(baseData.value.title)
       form.department = asText(baseData.value.department)
+      form.location = asText(baseData.value.location)
+      form.salary_range = asText(baseData.value.salary_range)
+      form.experience_level = asText(baseData.value.experience_level)
+      form.education = asText(baseData.value.education)
+      form.job_type = asText(baseData.value.job_type)
+      form.requirements = asText(baseData.value.requirements)
     } else if (resourceType.value === 'scoring_criteria') {
       form.title = asText(baseData.value.title)
       form.total_score = asText(baseData.value.total_score)
@@ -187,6 +276,11 @@ function syncFromPending(): void {
 
   if (pending.tool === 'delete_resource') {
     resourceId.value = asText(args.resource_id)
+    if (pending.candidates.length === 1) {
+      selectedTargetId.value = pending.candidates[0].id
+    } else if (pending.target_arg) {
+      selectedTargetId.value = asText(args[pending.target_arg])
+    }
   }
 }
 
@@ -239,10 +333,10 @@ const rules = computed<FormRules>(() => {
     }
   }
   if (isResourceForm.value) {
-    if (resourceType.value === 'interview_plan') {
+    if (resourceType.value === 'interview_plan' && hasField('candidate_name')) {
       return { candidate_name: [{ required: true, message: '请输入候选人姓名', trigger: 'blur' }] }
     }
-    if (resourceType.value === 'jd' || resourceType.value === 'scoring_criteria') {
+    if (hasField('title')) {
       return { title: [{ required: true, message: '请输入标题', trigger: 'blur' }] }
     }
   }
@@ -302,8 +396,20 @@ function clearUpload(): void {
 }
 
 function buildParams(pending: AgentConfirm): Record<string, unknown> | undefined {
-  // 只读确认不提交 params，后端沿用原参数
-  if (!isEditable.value) return undefined
+  if (pending.kind === 'select_target') {
+    return { resource_id: selectedTargetId.value }
+  }
+  if (pending.kind === 'retry_target') {
+    return { keyword: retryKeyword.value.trim() }
+  }
+  if (pending.kind === 'edit_form') {
+    const params: Record<string, unknown> = {
+      field: editField.value,
+      value: editValue.value.trim(),
+    }
+    if (editInstruction.value.trim()) params.instruction = editInstruction.value.trim()
+    return params
+  }
 
   if (pending.tool === 'generate_jd') {
     return {
@@ -330,28 +436,57 @@ function buildParams(pending: AgentConfirm): Record<string, unknown> | undefined
 
   if (pending.tool === 'save_resource' || pending.tool === 'edit_resource') {
     const data = { ...baseData.value }
-    if (resourceType.value === 'jd') {
-      data.title = form.title.trim()
-      data.department = nullableText(form.department)
-    } else if (resourceType.value === 'scoring_criteria') {
-      data.title = form.title.trim()
-      data.total_score = form.total_score.trim() || '100'
-    } else if (resourceType.value === 'interview_plan') {
-      data.candidate_name = form.candidate_name.trim()
-      data.candidate_position = form.candidate_position.trim()
-    }
+    if (hasField('title')) data.title = form.title.trim()
+    if (hasField('department')) data.department = nullableText(form.department)
+    if (hasField('location')) data.location = nullableText(form.location)
+    if (hasField('salary_range')) data.salary_range = nullableText(form.salary_range)
+    if (hasField('experience_level')) data.experience_level = nullableText(form.experience_level)
+    if (hasField('education')) data.education = nullableText(form.education)
+    if (hasField('job_type')) data.job_type = nullableText(form.job_type)
+    if (hasField('requirements')) data.requirements = nullableText(form.requirements)
+    if (hasField('total_score')) data.total_score = form.total_score.trim() || '100'
+    if (hasField('candidate_name')) data.candidate_name = form.candidate_name.trim()
+    if (hasField('candidate_position')) data.candidate_position = form.candidate_position.trim()
     const params: Record<string, unknown> = { resource: pending.args.resource, data }
-    if (pending.tool === 'edit_resource') params.resource_id = pending.args.resource_id
+    const target = selectedTargetId.value || asText(pending.args.resource_id)
+    if (pending.tool === 'edit_resource' && target) params.resource_id = target
     return params
   }
 
-  // delete_resource 等只读确认：不提交 params，后端沿用原参数
+  if (needsTarget.value) {
+    return { resource_id: selectedTargetId.value }
+  }
+
+  // delete_resource 只读确认：不提交 params，后端沿用原参数
   return undefined
 }
 
 async function handleConfirm(): Promise<void> {
   const pending = props.pending
   if (!pending || props.confirming) return
+
+  if (isSelectTarget.value && !selectedTargetId.value) {
+    ElMessage.warning('请选择要操作的目标')
+    return
+  }
+  if (isRetryTarget.value && !retryKeyword.value.trim()) {
+    ElMessage.warning('请补充关键词')
+    return
+  }
+  if (isEditForm.value) {
+    if (!editField.value) {
+      ElMessage.warning('请选择要修改的字段')
+      return
+    }
+    if (!editValue.value.trim()) {
+      ElMessage.warning('请输入新的值')
+      return
+    }
+  }
+  if (!isSelectTarget.value && !isRetryTarget.value && needsTarget.value && !selectedTargetId.value) {
+    ElMessage.warning('请选择要操作的目标')
+    return
+  }
 
   if (isEditable.value) {
     try {
@@ -405,26 +540,105 @@ async function handleConfirm(): Promise<void> {
       </div>
     </template>
 
-    <el-alert
-      v-if="isDelete"
-      class="agent-confirm__alert"
-      type="warning"
-      :closable="false"
-      show-icon
-    >
-      删除后该资源将被软删除，确认后立即执行且无法在此撤销。
-    </el-alert>
+    <!-- 多候选：选择目标 -->
+    <div v-if="isSelectTarget" class="agent-confirm__select">
+      <p class="agent-confirm__hint">
+        找到 {{ candidates.length }} 个{{ resourceLabel }}，请选择要操作的目标。
+      </p>
+      <el-radio-group v-model="selectedTargetId" class="agent-confirm__select-list">
+        <el-radio v-for="candidate in candidates" :key="candidate.id" :value="candidate.id" border>
+          {{ candidate.title }}
+        </el-radio>
+      </el-radio-group>
+    </div>
 
-    <el-form
-      v-if="isEditable"
-      ref="formRef"
-      :model="form"
-      :rules="rules"
-      label-position="top"
-      class="agent-confirm__form"
-    >
-      <!-- 生成 JD：执行前确认参数表单 -->
-      <template v-if="isGenerateJd">
+    <!-- 0 命中：补充关键词后在同一任务里重试 -->
+    <div v-else-if="isRetryTarget" class="agent-confirm__select">
+      <p class="agent-confirm__hint">
+        没有找到匹配的{{ resourceLabel }}，补充关键词后在当前任务里重试。
+      </p>
+      <el-input
+        v-model="retryKeyword"
+        maxlength="100"
+        placeholder="例如：算法工程师"
+        @keyup.enter="handleConfirm"
+      />
+    </div>
+
+    <!-- 确定修改内容：字段 + 当前值 + 新值 -->
+    <div v-else-if="isEditForm" class="agent-confirm__select">
+      <p class="agent-confirm__hint">目标：{{ pending?.target?.title || '—' }}</p>
+      <label class="agent-confirm__form-label">修改字段</label>
+      <el-select v-model="editField" class="agent-confirm__full" filterable>
+        <el-option
+          v-for="field in editFields"
+          :key="field.key"
+          :label="field.label"
+          :value="field.key"
+        />
+      </el-select>
+      <p class="agent-confirm__hint">当前值：{{ currentFieldValue || '（空）' }}</p>
+      <label class="agent-confirm__form-label">新的值</label>
+      <el-input
+        v-model="editValue"
+        maxlength="200"
+        placeholder="例如：20-30K"
+        @keyup.enter="handleConfirm"
+      />
+      <label class="agent-confirm__form-label">补充说明（可选）</label>
+      <el-input
+        v-model="editInstruction"
+        type="textarea"
+        maxlength="500"
+        :autosize="{ minRows: 2, maxRows: 4 }"
+        placeholder="可补充要求，例如：正文里的旧薪资也要一起改"
+      />
+    </div>
+
+    <template v-else>
+      <el-alert
+        v-if="isDelete"
+        class="agent-confirm__alert"
+        type="warning"
+        :closable="false"
+        show-icon
+      >
+        删除后该资源将被软删除，确认后立即执行且无法在此撤销。
+      </el-alert>
+
+      <el-form
+        v-if="isEditable"
+        ref="formRef"
+        :model="form"
+        :rules="rules"
+        label-position="top"
+        class="agent-confirm__form"
+      >
+        <!-- 改写结果：按字段展示变更，正文只读预览 -->
+        <div v-if="diffRows.length" class="agent-confirm__diff">
+          <p class="agent-confirm__diff-title">本次变更</p>
+          <div v-for="row in diffRows" :key="row.field" class="agent-confirm__diff-row">
+            <span class="agent-confirm__diff-field">{{ fieldLabel(row.field) }}</span>
+            <span class="agent-confirm__diff-before">{{ row.before || '（空）' }}</span>
+            <span class="agent-confirm__diff-arrow">→</span>
+            <span class="agent-confirm__diff-after">{{ row.after || '（空）' }}</span>
+          </div>
+        </div>
+
+        <!-- 目标未定：并入确认卡片，一次选目标 + 确认 -->
+        <el-form-item v-if="needsTarget" label="目标资源" required>
+          <el-select v-model="selectedTargetId" class="agent-confirm__full" filterable placeholder="请选择目标">
+            <el-option
+              v-for="candidate in candidates"
+              :key="candidate.id"
+              :label="candidate.title"
+              :value="candidate.id"
+            />
+          </el-select>
+        </el-form-item>
+
+        <!-- 生成 JD：执行前确认参数表单 -->
+        <template v-if="isGenerateJd">
         <div class="agent-confirm__grid">
           <el-form-item label="职位名称" prop="title">
             <el-input v-model="form.title" maxlength="255" placeholder="必填" />
@@ -548,33 +762,58 @@ async function handleConfirm(): Promise<void> {
         </div>
 
         <div class="agent-confirm__grid">
-          <el-form-item
-            v-if="resourceType === 'jd' || resourceType === 'scoring_criteria'"
-            label="标题"
-            prop="title"
-          >
+          <el-form-item v-if="hasField('title')" label="标题" prop="title">
             <el-input v-model="form.title" maxlength="255" />
           </el-form-item>
-          <el-form-item v-if="resourceType === 'jd'" label="所属部门">
+          <el-form-item v-if="hasField('department')" label="所属部门">
             <el-input v-model="form.department" maxlength="100" placeholder="选填" />
           </el-form-item>
-          <el-form-item v-if="resourceType === 'scoring_criteria'" label="总分">
+          <el-form-item v-if="hasField('location')" label="工作地点">
+            <el-input v-model="form.location" maxlength="100" placeholder="选填，如深圳 / 远程" />
+          </el-form-item>
+          <el-form-item v-if="hasField('salary_range')" label="薪资范围">
+            <el-input v-model="form.salary_range" maxlength="100" placeholder="选填" />
+          </el-form-item>
+          <el-form-item v-if="hasField('experience_level')" label="经验要求">
+            <el-input v-model="form.experience_level" maxlength="100" placeholder="选填" />
+          </el-form-item>
+          <el-form-item v-if="hasField('education')" label="学历要求">
+            <el-input v-model="form.education" maxlength="100" placeholder="选填" />
+          </el-form-item>
+          <el-form-item v-if="hasField('job_type')" label="工作类型">
+            <el-input v-model="form.job_type" maxlength="100" placeholder="选填，如全职" />
+          </el-form-item>
+          <el-form-item v-if="hasField('total_score')" label="总分">
             <el-input v-model="form.total_score" maxlength="20" placeholder="默认 100" />
           </el-form-item>
           <el-form-item
-            v-if="resourceType === 'interview_plan'"
+            v-if="hasField('candidate_name')"
             label="候选人姓名"
             prop="candidate_name"
           >
             <el-input v-model="form.candidate_name" maxlength="100" />
           </el-form-item>
-          <el-form-item v-if="resourceType === 'interview_plan'" label="应聘职位">
+          <el-form-item v-if="hasField('candidate_position')" label="应聘职位">
             <el-input v-model="form.candidate_position" maxlength="100" />
           </el-form-item>
         </div>
 
+        <el-form-item v-if="hasField('requirements')" label="职位要求">
+          <el-input
+            v-model="form.requirements"
+            type="textarea"
+            maxlength="5000"
+            :autosize="{ minRows: 2, maxRows: 5 }"
+          />
+        </el-form-item>
+
+        <div v-if="hasField('content')" class="agent-confirm__content">
+          <p class="agent-confirm__diff-title">正文预览</p>
+          <pre class="agent-confirm__content-preview">{{ asText(baseData.content) }}</pre>
+        </div>
+
         <el-alert class="agent-confirm__alert" type="info" :closable="false" show-icon>
-          其余字段（正文等内容）按生成结果原样保存。
+          其余字段按改写 / 生成结果原样保存。
         </el-alert>
       </template>
 
@@ -584,13 +823,24 @@ async function handleConfirm(): Promise<void> {
       </template>
     </el-form>
 
-    <!-- 删除：只读展示，只能取消 / 确认删除 -->
+    <!-- 删除：只读展示，只能取消 / 确认删除；目标未定时先选目标 -->
     <div v-else-if="isDelete" class="agent-confirm__readonly">
       <div class="agent-confirm__readonly-row">
         <span>操作</span>
         <strong>删除{{ resourceLabel }}（软删除）</strong>
       </div>
-      <div class="agent-confirm__readonly-row">
+      <div v-if="needsTarget" class="agent-confirm__target">
+        <span class="agent-confirm__target-label">目标资源</span>
+        <el-select v-model="selectedTargetId" class="agent-confirm__full" filterable placeholder="请选择目标">
+          <el-option
+            v-for="candidate in candidates"
+            :key="candidate.id"
+            :label="candidate.title"
+            :value="candidate.id"
+          />
+        </el-select>
+      </div>
+      <div v-else class="agent-confirm__readonly-row">
         <span>目标资源</span>
         <strong>{{ resourceLabel }} · {{ resourceId || '—' }}</strong>
       </div>
@@ -601,6 +851,7 @@ async function handleConfirm(): Promise<void> {
       <p class="agent-confirm__hint">该操作暂不支持在前端编辑参数，确认后按原参数执行。</p>
       <pre class="agent-confirm__args">{{ argsText }}</pre>
     </div>
+    </template>
 
     <template #footer>
       <div class="agent-confirm__footer">
@@ -617,7 +868,7 @@ async function handleConfirm(): Promise<void> {
             :disabled="!pending"
             @click="handleConfirm"
           >
-            {{ isDelete ? '确认删除' : '确认执行' }}
+            {{ confirmLabel }}
           </el-button>
         </div>
       </div>
@@ -761,6 +1012,110 @@ async function handleConfirm(): Promise<void> {
   overflow: auto;
   font-family: 'SFMono-Regular', Consolas, monospace;
   font-size: 11px;
+  line-height: 1.7;
+  color: #334155;
+  white-space: pre-wrap;
+  background: #f8fafc;
+  border: 1px solid #eef2f7;
+  border-radius: 10px;
+}
+
+.agent-confirm__select {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.agent-confirm__form-label {
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.agent-confirm__select-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.agent-confirm__select-list :deep(.el-radio) {
+  height: auto;
+  padding: 8px 12px;
+  margin-right: 0;
+  line-height: 1.6;
+}
+
+.agent-confirm__diff {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: #f8fafc;
+  border: 1px solid #eef2f7;
+  border-radius: 10px;
+}
+
+.agent-confirm__diff-title {
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.agent-confirm__diff-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.agent-confirm__diff-field {
+  flex: none;
+  width: 72px;
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.agent-confirm__diff-before {
+  color: #b91c1c;
+  text-decoration: line-through;
+  overflow-wrap: anywhere;
+}
+
+.agent-confirm__diff-arrow {
+  color: #94a3b8;
+}
+
+.agent-confirm__diff-after {
+  font-weight: 600;
+  color: #15803d;
+  overflow-wrap: anywhere;
+}
+
+.agent-confirm__target {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.agent-confirm__target-label {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.agent-confirm__content {
+  margin-bottom: 12px;
+}
+
+.agent-confirm__content-preview {
+  max-height: 220px;
+  padding: 10px 12px;
+  margin: 0;
+  overflow: auto;
+  font-size: 11.5px;
   line-height: 1.7;
   color: #334155;
   white-space: pre-wrap;

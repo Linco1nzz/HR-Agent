@@ -11,7 +11,8 @@ import {
   VideoPause,
 } from '@element-plus/icons-vue'
 
-import type { ChatMessage, ChatSource } from '@/api/types'
+import type { AgentProgress, ChatMessage, ChatSource } from '@/api/types'
+import AgentProgressCard from '@/components/AgentProgressCard.vue'
 import JdMarkdown from '@/components/JdMarkdown.vue'
 
 const MAX_VISIBLE_SOURCES = 5
@@ -39,6 +40,17 @@ const hasRetrieval = computed(() => {
   const ctx = context.value
   if (!ctx) return false
   return Boolean(ctx.rewritten_query || ctx.keywords?.length || ctx.reason)
+})
+
+/** Agent 消息携带的任务进度快照（保存在 meta_data.progress）。 */
+const progress = computed<AgentProgress | null>(() => {
+  const meta = props.message.meta_data
+  if (!meta || typeof meta !== 'object') return null
+  const raw = (meta as Record<string, unknown>).progress
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as Partial<AgentProgress>
+  if (typeof value.task_id !== 'string' || !Array.isArray(value.steps)) return null
+  return value as AgentProgress
 })
 
 const metaParts = computed(() => {
@@ -86,6 +98,8 @@ function formatScore(score: number): string {
           {{ isKbRoute ? '知识库回答' : '直接回答' }}
         </el-tag>
       </div>
+
+      <AgentProgressCard v-if="isAssistant && progress" :progress="progress" />
 
       <div class="chat-msg__bubble">
         <template v-if="!isAssistant">{{ message.content }}</template>

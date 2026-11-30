@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -50,6 +50,35 @@ TERMINAL_TASK_STATUSES: frozenset[AgentTaskStatus] = frozenset(
 )
 
 
+class AgentStepTarget(BaseModel):
+    """目标引用：指向更早的定位步骤。"""
+
+    ref: int = Field(description="被引用的 resolve 步骤下标")
+
+
+class AgentFieldDiff(BaseModel):
+    """改写结果的字段级变更。"""
+
+    field: str = Field(description="字段名")
+    before: str | None = Field(default=None, description="修改前")
+    after: str | None = Field(default=None, description="修改后")
+
+
+class AgentCandidate(BaseModel):
+    """定位候选。"""
+
+    id: str = Field(description="资源 ID")
+    title: str = Field(description="展示名称")
+
+
+class AgentEditField(BaseModel):
+    """「确定修改内容」表单里的一个可编辑字段。"""
+
+    key: str = Field(description="字段名")
+    label: str = Field(description="字段中文名")
+    value: str = Field(default="", description="当前值")
+
+
 class AgentStepRead(BaseModel):
     """一个步骤的执行快照。"""
 
@@ -59,6 +88,8 @@ class AgentStepRead(BaseModel):
     status: AgentStepStatus = Field(description="步骤状态")
     args: dict[str, Any] = Field(default_factory=dict, description="工具参数")
     summary: str = Field(default="", description="步骤摘要")
+    target: AgentStepTarget | None = Field(default=None, description="目标引用")
+    diff: list[AgentFieldDiff] | None = Field(default=None, description="改写变更")
     result_preview: str | None = Field(default=None, description="结果摘要（列表展示用）")
     content: str | None = Field(default=None, description="生成类步骤的完整结果")
     error: str | None = Field(default=None, description="步骤失败原因")
@@ -74,6 +105,16 @@ class AgentConfirmRead(BaseModel):
     summary: str = Field(description="确认摘要")
     args: dict[str, Any] = Field(default_factory=dict, description="当前参数")
     editable: bool = Field(default=False, description="是否允许修改参数后确认")
+    kind: Literal["confirm", "select_target", "retry_target", "edit_form"] = Field(
+        default="confirm", description="挂起类型：确认 / 选目标 / 补关键词 / 填修改内容"
+    )
+    resource: str | None = Field(default=None, description="目标资源类型")
+    candidates: list[AgentCandidate] = Field(default_factory=list, description="候选资源")
+    target_arg: str | None = Field(default=None, description="目标参数名（合并参数时使用）")
+    diff: list[AgentFieldDiff] | None = Field(default=None, description="改写变更")
+    target: AgentCandidate | None = Field(default=None, description="已定位的目标")
+    fields: list[AgentEditField] = Field(default_factory=list, description="可编辑字段")
+    suggested_field: str | None = Field(default=None, description="建议修改的字段")
 
 
 class AgentTaskRead(BaseModel):
@@ -98,6 +139,10 @@ class AgentChatRequest(BaseModel):
 
     conversation_id: UUID = Field(description="Agent 会话 ID")
     content: str = Field(min_length=1, max_length=4_000, description="自然语言指令")
+    context: dict[str, Any] | None = Field(
+        default=None,
+        description="预留：前端当前上下文（如选中的资源），本期不参与规划",
+    )
 
     @field_validator("content")
     @classmethod

@@ -16,6 +16,9 @@ _SPEC_TOOLS = {
     "score_resume",
     "generate_interview",
     "query_resource",
+    "resolve_resource",
+    "collect_edit",
+    "rewrite_resource",
     "save_resource",
     "edit_resource",
     "delete_resource",
@@ -38,6 +41,9 @@ def test_confirm_rules_follow_adr_0004_0007() -> None:
     assert require_confirm["generate_criteria"] is False
     assert require_confirm["generate_interview"] is False
     assert require_confirm["query_resource"] is False
+    assert require_confirm["resolve_resource"] is False
+    assert require_confirm["collect_edit"] is False
+    assert require_confirm["rewrite_resource"] is False
     assert require_confirm["save_resource"] is True
     assert require_confirm["edit_resource"] is True
     assert require_confirm["delete_resource"] is True
@@ -45,6 +51,19 @@ def test_confirm_rules_follow_adr_0004_0007() -> None:
     assert registry.TOOL_SPECS["delete_resource"].editable is False
     assert registry.TOOL_SPECS["edit_resource"].editable is True
     assert registry.TOOL_SPECS["generate_jd"].editable is True
+
+
+def test_target_metadata_declared() -> None:
+    """需要目标资源的工具声明 target_arg，供 Planner 用引用绑定。"""
+    assert registry.TOOL_SPECS["edit_resource"].target_arg == "resource_id"
+    assert registry.TOOL_SPECS["delete_resource"].target_arg == "resource_id"
+    assert registry.TOOL_SPECS["rewrite_resource"].target_arg == "resource_id"
+    assert registry.TOOL_SPECS["collect_edit"].target_arg == "resource_id"
+    assert registry.TOOL_SPECS["generate_criteria"].target_arg == "job_description_id"
+    assert registry.TOOL_SPECS["generate_criteria"].target_resource == "jd"
+    assert registry.TOOL_SPECS["generate_interview"].target_arg == "resume_evaluation_id"
+    assert registry.TOOL_SPECS["score_resume"].target_arg == "job_description_id"
+    assert registry.TOOL_SPECS["save_resource"].target_arg is None
 
 
 def test_tool_catalog_is_json_schema() -> None:
@@ -124,3 +143,41 @@ def test_query_limit_bounds() -> None:
         registry.validate_tool_args(
             "query_resource", {"resource": "resume_evaluation", "limit": 99}
         )
+
+
+def test_resolve_defaults_to_recent() -> None:
+    """定位默认先看最近产物，条数有上限。"""
+    params = registry.validate_tool_args("resolve_resource", {"resource": "jd"})
+    assert isinstance(params, registry.ResolveResourceParams)
+    assert params.scope == "recent"
+    assert params.limit == 8
+    with pytest.raises(AgentToolValidationError):
+        registry.validate_tool_args("resolve_resource", {"resource": "jd", "scope": "bogus"})
+
+
+def test_edit_allows_deferred_target() -> None:
+    """目标 ID 允许缺省：计划阶段由 target.ref 延迟绑定。"""
+    params = registry.validate_tool_args(
+        "edit_resource",
+        {"resource": "jd", "data": {"location": "深圳"}},
+    )
+    assert params.resource_id is None
+    with pytest.raises(AgentToolValidationError):
+        registry.validate_tool_args("edit_resource", {"resource": "jd", "data": {}})
+
+
+def test_rewrite_allows_bound_instruction() -> None:
+    """改写的 instruction 可以由收集步骤绑定，schema 层允许缺省。"""
+    params = registry.validate_tool_args("rewrite_resource", {"resource": "jd"})
+    assert params.resource_id is None
+    assert params.instruction is None
+
+
+def test_collect_edit_params() -> None:
+    """收集修改只需要资源类型，字段是建议值。"""
+    params = registry.validate_tool_args(
+        "collect_edit",
+        {"resource": "jd", "field": "salary_range"},
+    )
+    assert isinstance(params, registry.CollectEditParams)
+    assert params.field == "salary_range"
