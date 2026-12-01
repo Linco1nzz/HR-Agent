@@ -75,6 +75,8 @@ const activeConversation = computed(
   () => conversations.value.find((item) => item.id === activeId.value) ?? null,
 )
 const hasMoreConversations = computed(() => conversations.value.length < conversationTotal.value)
+/** 刷新 / 重新进入时先拉会话列表：尚未选中会话，聊天区同样显示骨架屏。 */
+const initialLoading = computed(() => conversationsLoading.value && !activeId.value)
 
 const updatedAtFormatter = new Intl.DateTimeFormat('zh-CN', {
   month: '2-digit',
@@ -283,7 +285,7 @@ function touchConversation(conversationId: string): void {
 
 async function handleSend(raw: string): Promise<void> {
   const content = raw.trim()
-  if (!content || sending.value || messagesLoading.value) return
+  if (!content || sending.value || messagesLoading.value || initialLoading.value) return
 
   let conversationId = activeId.value
   if (!conversationId) {
@@ -579,7 +581,7 @@ onBeforeUnmount(() => {
         </p>
 
         <div ref="messagesRef" class="qa-messages">
-          <el-skeleton v-if="messagesLoading" :rows="6" animated />
+          <el-skeleton v-if="messagesLoading || initialLoading" :rows="6" animated />
 
           <div v-else-if="!messages.length" class="qa-messages__empty">
             <div class="qa-messages__empty-icon">
@@ -620,7 +622,7 @@ onBeforeUnmount(() => {
         <ChatInput
           ref="chatInputRef"
           :sending="sending"
-          :disabled="messagesLoading"
+          :disabled="messagesLoading || initialLoading"
           @send="handleSend"
           @stop="handleStop"
         />

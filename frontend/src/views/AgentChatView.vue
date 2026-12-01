@@ -73,6 +73,8 @@ const activeConversation = computed(
   () => conversations.value.find((item) => item.id === activeId.value) ?? null,
 )
 const hasMoreConversations = computed(() => conversations.value.length < conversationTotal.value)
+/** 刷新 / 重新进入时先拉会话列表：尚未选中会话，聊天区同样显示骨架屏。 */
+const initialLoading = computed(() => conversationsLoading.value && !activeId.value)
 
 const pendingConfirm = computed(() => agentStore.pendingConfirm)
 /** 进度流正在接收（等待确认期间连接仍保持）。 */
@@ -88,6 +90,7 @@ const inputDisabled = computed(
   () =>
     sending.value ||
     messagesLoading.value ||
+    initialLoading.value ||
     confirmSubmitting.value ||
     agentStore.isActive ||
     awaitingTask.value,
@@ -335,7 +338,7 @@ function replaceConversation(updated: Conversation): void {
 
 async function handleSend(raw: string): Promise<void> {
   const content = raw.trim()
-  if (!content || sending.value || messagesLoading.value) return
+  if (!content || sending.value || messagesLoading.value || initialLoading.value) return
   if (agentStore.isActive) {
     ElMessage.warning('上一条指令还在执行，请等它结束或先取消')
     return
@@ -601,7 +604,7 @@ onBeforeUnmount(() => {
         </el-alert>
 
         <div ref="messagesRef" class="agent-messages">
-          <el-skeleton v-if="messagesLoading" :rows="6" animated />
+          <el-skeleton v-if="messagesLoading || initialLoading" :rows="6" animated />
 
           <div v-else-if="!messages.length && !showRunCard" class="agent-messages__empty">
             <div class="agent-messages__empty-icon">
