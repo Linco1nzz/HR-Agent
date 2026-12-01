@@ -9,6 +9,8 @@ declare module 'vue-router' {
     title?: string
     /** 是否需要登录；默认 false */
     requiresAuth?: boolean
+    /** 聊天页：布局用小 padding，页面让出更多垂直空间给消息区 */
+    chat?: boolean
   }
 }
 
@@ -38,7 +40,7 @@ const routes: RouteRecordRaw[] = [
         path: 'agent',
         name: 'agent',
         component: () => import('@/views/AgentChatView.vue'),
-        meta: { title: 'AI 助手', requiresAuth: true },
+        meta: { title: 'AI 助手', requiresAuth: true, chat: true },
       },
       {
         path: 'jds',
@@ -62,7 +64,7 @@ const routes: RouteRecordRaw[] = [
         path: 'knowledge-qa',
         name: 'knowledge-qa',
         component: () => import('@/views/KnowledgeQaView.vue'),
-        meta: { title: '知识问答', requiresAuth: true },
+        meta: { title: '知识问答', requiresAuth: true, chat: true },
       },
       {
         path: 'scoring-criteria',

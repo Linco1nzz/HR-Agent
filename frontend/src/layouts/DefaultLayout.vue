@@ -213,7 +213,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <main class="app-content">
+      <main class="app-content" :class="{ 'app-content--chat': route.meta.chat }">
         <router-view v-slot="{ Component }">
           <transition name="page" mode="out-in">
             <component :is="Component" />
@@ -490,6 +490,11 @@ onBeforeUnmount(() => {
   overflow-y: auto;
 }
 
+/* 聊天页压缩外边距，把垂直空间让给消息区 */
+.app-content--chat {
+  padding: 16px 20px;
+}
+
 .app-shell__backdrop {
   display: none;
 }
@@ -532,6 +537,10 @@ onBeforeUnmount(() => {
 
   .app-content {
     padding: 18px;
+  }
+
+  .app-content--chat {
+    padding: 12px;
   }
 }
 

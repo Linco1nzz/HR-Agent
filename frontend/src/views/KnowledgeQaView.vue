@@ -499,13 +499,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="qa-page">
     <section class="qa-header">
-      <div>
-        <p class="qa-header__eyebrow">知识中心</p>
-        <h1>知识问答</h1>
-        <p class="qa-header__desc">
-          选择知识库后，AI 会优先检索库内文档并标注回答来源；也可以不选知识库，直接由 AI 回答。
-        </p>
-      </div>
+      <h1>知识问答</h1>
+      <p class="qa-header__desc">
+        选择知识库后优先检索库内文档并标注来源，也可不选知识库直接由 AI 回答
+      </p>
     </section>
 
     <section class="qa-body">
@@ -638,37 +635,40 @@ onBeforeUnmount(() => {
 .qa-page {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 
-.qa-header__eyebrow {
-  margin-bottom: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 1.6px;
-  color: #94a3b8;
-  text-transform: uppercase;
+.qa-header {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-items: baseline;
+  min-width: 0;
 }
 
 .qa-header h1 {
-  font-size: 26px;
+  flex: none;
+  font-size: 17px;
   font-weight: 700;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.2px;
   color: #0f172a;
 }
 
 .qa-header__desc {
-  margin-top: 6px;
-  font-size: 13px;
-  color: #64748b;
+  overflow: hidden;
+  font-size: 12px;
+  color: #94a3b8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .qa-body {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
   gap: 18px;
-  height: calc(100vh - 236px);
-  min-height: 520px;
+  /* 68 顶栏 + 32 内容 padding + ~25 页头 + 12 间距，余量 3px */
+  height: calc(100vh - 140px);
+  min-height: 480px;
 }
 
 .qa-side {

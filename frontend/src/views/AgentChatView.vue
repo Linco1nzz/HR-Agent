@@ -525,14 +525,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="agent-page">
     <section class="agent-header">
-      <div>
-        <p class="agent-header__eyebrow">AI 助手</p>
-        <h1>HR Agent</h1>
-        <p class="agent-header__desc">
-          用自然语言下达 HR 任务：生成 JD、评分简历、保存 / 编辑 /
-          删除资源。写操作执行前会先请你确认。
-        </p>
-      </div>
+      <h1>HR Agent</h1>
+      <p class="agent-header__desc">
+        自然语言下达 HR 任务：生成 JD、评分简历、编辑 / 删除资源，写操作执行前先确认
+      </p>
     </section>
 
     <section class="agent-body">
@@ -708,37 +704,40 @@ onBeforeUnmount(() => {
 .agent-page {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 
-.agent-header__eyebrow {
-  margin-bottom: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 1.6px;
-  color: #94a3b8;
-  text-transform: uppercase;
+.agent-header {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-items: baseline;
+  min-width: 0;
 }
 
 .agent-header h1 {
-  font-size: 26px;
+  flex: none;
+  font-size: 17px;
   font-weight: 700;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.2px;
   color: #0f172a;
 }
 
 .agent-header__desc {
-  margin-top: 6px;
-  font-size: 13px;
-  color: #64748b;
+  overflow: hidden;
+  font-size: 12px;
+  color: #94a3b8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-body {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
   gap: 18px;
-  height: calc(100vh - 236px);
-  min-height: 520px;
+  /* 68 顶栏 + 32 内容 padding + ~25 页头 + 12 间距，余量 3px */
+  height: calc(100vh - 140px);
+  min-height: 480px;
 }
 
 .agent-side {
