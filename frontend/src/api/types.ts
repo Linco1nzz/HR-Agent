@@ -634,6 +634,14 @@ export interface AgentOutput {
   source: 'generate' | 'write'
 }
 
+/** Agent 任务完成后的下一步建议（assistant 消息 meta_data.suggestions）。 */
+export interface AgentSuggestion {
+  label: string
+  value: string
+  kind: 'next_action' | 'clarify'
+  next_tool?: string
+}
+
 /** 消息级进度卡快照（assistant 消息 meta_data.progress）。 */
 export interface AgentProgressStep {
   step_index: number

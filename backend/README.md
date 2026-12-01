@@ -610,6 +610,10 @@ SSE 事件序列：`meta`（消息 id / 路由 / 改写 / 关键词）→ `sourc
 - 产出：助手消息把生成 / 改写正文写进 `meta_data.outputs`（优先取最终落库的
   `data.content`），前端渲染为独立产出卡（标题、正文、复制、超长折叠）；步骤叙述只留在
   进度卡，不再拼进消息正文；评分 / 删除 / 仅保存任务仍是一句摘要；
+- 下一步建议：`backend/config/agent_workflow.yaml` 配置主链映射（保存 JD → 生成评分标准、
+  保存评分标准 → 给简历评分、评分完成 → 生成面试方案），按“最后一个动作类步骤”匹配，
+  写入 `meta_data.suggestions`，前端在消息底部渲染“下一步”chip；改配置需要重启，
+  非法规则启动时跳过并记日志；
 - 重启：应用启动时把残留 `running` / `waiting_confirm` 任务标记失败（ADR 0005），不续跑；
 - 测试：`uv run pytest`（外部依赖全部 mock），真实 Dify 链路冒烟用
   `uv run pytest tests/test_agent_integration.py --run-integration`。

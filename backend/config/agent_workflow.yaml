@@ -1,0 +1,40 @@
+# HR Agent 工作流下一步建议
+#
+# 触发规则只看任务中「最后一个动作类步骤」：
+#   save_resource(resource=...) / score_resume / edit_resource / delete_resource
+# 命中后按 template 生成一条建议，点击会作为新的用户消息发出。
+#
+# 字段说明：
+#   trigger_tool: 触发步骤的工具名
+#   resource:     触发步骤的资源类型；score_resume 这类无资源参数的填 null
+#   next_tool:    建议下一步调用的工具（仅记录 / 校验，前端只发 value）
+#   label:        建议按钮文案
+#   template:     建议发送的指令，支持 {title} 占位符
+#   source_keys:  依次从步骤 data / args.data / args 中取 {title} 的字段名
+#
+# 改完需要重启后端（配置在启动时加载）。
+
+version: 1
+max_suggestions: 1
+
+rules:
+  - trigger_tool: save_resource
+    resource: jd
+    next_tool: generate_criteria
+    label: 生成评分标准
+    template: 为「{title}」生成评分标准
+    source_keys: [title]
+
+  - trigger_tool: save_resource
+    resource: scoring_criteria
+    next_tool: score_resume
+    label: 给简历评分
+    template: 按 JD「{title}」给简历评分
+    source_keys: [job_title, title]
+
+  - trigger_tool: score_resume
+    resource: null
+    next_tool: generate_interview
+    label: 生成面试方案
+    template: 为候选人「{title}」生成面试方案
+    source_keys: [candidate_name, original_filename, title]

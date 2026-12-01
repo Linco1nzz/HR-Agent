@@ -11,7 +11,13 @@ import {
   VideoPause,
 } from '@element-plus/icons-vue'
 
-import type { AgentOutput, AgentProgress, ChatMessage, ChatSource } from '@/api/types'
+import type {
+  AgentOutput,
+  AgentProgress,
+  AgentSuggestion,
+  ChatMessage,
+  ChatSource,
+} from '@/api/types'
 import AgentOutputCard from '@/components/AgentOutputCard.vue'
 import AgentProgressCard from '@/components/AgentProgressCard.vue'
 import JdMarkdown from '@/components/JdMarkdown.vue'
@@ -27,6 +33,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'open-source': [source: ChatSource]
+  suggest: [value: string]
   stop: []
 }>()
 
@@ -66,6 +73,28 @@ const outputs = computed<AgentOutput[]>(() => {
     return typeof value.kind === 'string' && typeof value.content === 'string'
   })
 })
+
+/** Agent 任务完成后的下一步建议（保存在 meta_data.suggestions）。 */
+const suggestions = computed<AgentSuggestion[]>(() => {
+  const meta = props.message.meta_data
+  if (!meta || typeof meta !== 'object') return []
+  const raw = (meta as Record<string, unknown>).suggestions
+  if (!Array.isArray(raw)) return []
+  return raw.filter((item): item is AgentSuggestion => {
+    if (!item || typeof item !== 'object') return false
+    const value = item as Partial<AgentSuggestion>
+    return (
+      typeof value.label === 'string' &&
+      value.label.trim().length > 0 &&
+      typeof value.value === 'string' &&
+      value.value.trim().length > 0
+    )
+  })
+})
+
+const suggestionLabel = computed(() =>
+  suggestions.value.some((item) => item.kind === 'next_action') ? '下一步' : '建议',
+)
 
 const metaParts = computed(() => {
   const parts: string[] = []
@@ -147,6 +176,19 @@ function formatScore(score: number): string {
           />
           <p v-if="stopped" class="chat-msg__stopped">已停止生成</p>
         </template>
+      </div>
+
+      <div v-if="isAssistant && suggestions.length" class="chat-msg__suggestions">
+        <span class="chat-msg__suggestions-label">{{ suggestionLabel }}</span>
+        <button
+          v-for="(item, index) in suggestions"
+          :key="`${item.label}-${index}`"
+          type="button"
+          class="chat-msg__suggestion"
+          @click="emit('suggest', item.value)"
+        >
+          {{ item.label }}
+        </button>
       </div>
 
       <el-collapse v-if="isAssistant && hasRetrieval" class="chat-msg__retrieval">
@@ -276,6 +318,39 @@ function formatScore(score: number): string {
   flex-direction: column;
   gap: 10px;
   width: 100%;
+}
+
+.chat-msg__suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.chat-msg__suggestions-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.chat-msg__suggestion {
+  padding: 6px 12px;
+  font-size: 12px;
+  color: #1d4ed8;
+  cursor: pointer;
+  background: #eff6ff;
+  border: 1px solid #dbe6fc;
+  border-radius: 999px;
+  transition:
+    color 0.14s ease,
+    background 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.chat-msg__suggestion:hover {
+  color: #1e40af;
+  background: #dbe6fc;
+  border-color: #93b4f5;
 }
 
 .chat-msg__bubble {

@@ -670,6 +670,28 @@ async def test_assistant_message_persists_progress(published: PublishedEvents) -
 
     record = db.added[-1]
     assert record.meta_data["progress"]["task_id"] == str(task.id)
+    assert record.meta_data["suggestions"] == []
+
+
+async def test_assistant_message_persists_next_suggestion(
+    published: PublishedEvents,
+) -> None:
+    """完成保存 JD 后，消息里带“生成评分标准”的下一步建议。"""
+    task = _pending_save_task()
+    task.steps[1] = {
+        **task.steps[1],
+        "status": AgentStepStatus.COMPLETED.value,
+        "result_preview": "已保存 JD",
+    }
+    db = FakeSession(task)
+
+    await worker._write_assistant_message(db, task, AgentTaskStatus.COMPLETED)
+
+    record = db.added[-1]
+    suggestions = record.meta_data["suggestions"]
+    assert len(suggestions) == 1
+    assert suggestions[0]["label"] == "生成评分标准"
+    assert suggestions[0]["value"] == "为「产品经理」生成评分标准"
 
 
 # ---------------------------------------------------------------------------

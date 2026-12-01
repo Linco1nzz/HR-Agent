@@ -616,7 +616,12 @@ onBeforeUnmount(() => {
           </div>
 
           <template v-else>
-            <ChatMessageBubble v-for="message in messages" :key="message.id" :message="message" />
+            <ChatMessageBubble
+              v-for="message in messages"
+              :key="message.id"
+              :message="message"
+              @suggest="handleSend"
+            />
           </template>
 
           <!-- 当前任务的步骤时间线与流式文本 -->

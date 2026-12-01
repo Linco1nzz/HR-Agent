@@ -34,7 +34,7 @@ from app.schemas.agent import (
     AgentTaskStatus,
 )
 from app.services import conversation_service
-from app.services.agent import events, planner, registry, resources, task_service, tools
+from app.services.agent import events, planner, registry, resources, task_service, tools, workflow
 
 logger = get_logger(__name__)
 
@@ -988,6 +988,7 @@ async def _write_assistant_message(
 ) -> None:
     """把助手汇总写入 ``messages`` 并刷新会话统计。"""
     outputs = _collect_outputs(task, status)
+    suggestions = workflow.build_suggestions(task.steps or [], status)
     content = content_override or _assistant_content(task, status, error, outputs=outputs)
     record = Message(
         conversation_id=task.conversation_id,
@@ -997,6 +998,7 @@ async def _write_assistant_message(
             "task_id": str(task.id),
             "status": status.value,
             "outputs": outputs,
+            "suggestions": suggestions,
             "steps": [
                 {
                     "tool": step.get("tool"),
