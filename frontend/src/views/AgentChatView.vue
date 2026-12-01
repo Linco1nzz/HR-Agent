@@ -55,7 +55,6 @@ const messages = ref<ChatMessage[]>([])
 const messagesLoading = ref(false)
 
 const sending = ref(false)
-const creatingConversation = ref(false)
 const awaitingTask = ref(false)
 
 const confirmSubmitting = ref(false)
@@ -307,28 +306,16 @@ async function selectConversation(id: string): Promise<void> {
   await restoreActiveTask(id)
 }
 
-async function handleCreate(): Promise<void> {
-  if (creatingConversation.value) return
+/** 新建会话进入本地草稿态，发送首条指令时才真正创建（与知识问答一致）。 */
+function handleCreate(): void {
   agentStore.reset()
   stopRequested = false
   awaitingTask.value = false
-  creatingConversation.value = true
-  try {
-    // Agent 会话与知识问议会话分开存放，必须显式指定 kind
-    const created = await createConversation({ kind: 'agent' })
-    conversations.value.unshift(created)
-    conversationTotal.value += 1
-    activeId.value = created.id
-    messageLoadToken += 1
-    messagesLoading.value = false
-    messages.value = []
-    chatInputRef.value?.focus()
-    await restoreActiveTask(created.id)
-  } catch (error) {
-    ElMessage.error(errorMessage(error))
-  } finally {
-    creatingConversation.value = false
-  }
+  activeId.value = null
+  messageLoadToken += 1
+  messagesLoading.value = false
+  messages.value = []
+  chatInputRef.value?.focus()
 }
 
 function replaceConversation(updated: Conversation): void {
