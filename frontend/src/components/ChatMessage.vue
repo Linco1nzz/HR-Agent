@@ -11,7 +11,8 @@ import {
   VideoPause,
 } from '@element-plus/icons-vue'
 
-import type { AgentProgress, ChatMessage, ChatSource } from '@/api/types'
+import type { AgentOutput, AgentProgress, ChatMessage, ChatSource } from '@/api/types'
+import AgentOutputCard from '@/components/AgentOutputCard.vue'
 import AgentProgressCard from '@/components/AgentProgressCard.vue'
 import JdMarkdown from '@/components/JdMarkdown.vue'
 
@@ -51,6 +52,19 @@ const progress = computed<AgentProgress | null>(() => {
   const value = raw as Partial<AgentProgress>
   if (typeof value.task_id !== 'string' || !Array.isArray(value.steps)) return null
   return value as AgentProgress
+})
+
+/** Agent 消息携带的产出正文（保存在 meta_data.outputs）。 */
+const outputs = computed<AgentOutput[]>(() => {
+  const meta = props.message.meta_data
+  if (!meta || typeof meta !== 'object') return []
+  const raw = (meta as Record<string, unknown>).outputs
+  if (!Array.isArray(raw)) return []
+  return raw.filter((item): item is AgentOutput => {
+    if (!item || typeof item !== 'object') return false
+    const value = item as Partial<AgentOutput>
+    return typeof value.kind === 'string' && typeof value.content === 'string'
+  })
 })
 
 const metaParts = computed(() => {
@@ -101,7 +115,15 @@ function formatScore(score: number): string {
 
       <AgentProgressCard v-if="isAssistant && progress" :progress="progress" />
 
-      <div class="chat-msg__bubble">
+      <div v-if="isAssistant && outputs.length" class="chat-msg__outputs">
+        <AgentOutputCard
+          v-for="(output, index) in outputs"
+          :key="`${output.kind}-${index}`"
+          :output="output"
+        />
+      </div>
+
+      <div v-else class="chat-msg__bubble">
         <template v-if="!isAssistant">{{ message.content }}</template>
 
         <template v-else>
@@ -247,6 +269,13 @@ function formatScore(score: number): string {
 .chat-msg__route-icon {
   margin-right: 3px;
   vertical-align: -2px;
+}
+
+.chat-msg__outputs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
 }
 
 .chat-msg__bubble {

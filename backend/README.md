@@ -607,6 +607,9 @@ SSE 事件序列：`meta`（消息 id / 路由 / 改写 / 关键词）→ `sourc
   并随进度快照回看；
 - 进度：任务终态的助手消息把进度快照（步骤 + 确认记录）写进 `meta_data.progress`，
   前端渲染为可折叠卡片，刷新 / 切换会话后仍可回看；
+- 产出：助手消息把生成 / 改写正文写进 `meta_data.outputs`（优先取最终落库的
+  `data.content`），前端渲染为独立产出卡（标题、正文、复制、超长折叠）；步骤叙述只留在
+  进度卡，不再拼进消息正文；评分 / 删除 / 仅保存任务仍是一句摘要；
 - 重启：应用启动时把残留 `running` / `waiting_confirm` 任务标记失败（ADR 0005），不续跑；
 - 测试：`uv run pytest`（外部依赖全部 mock），真实 Dify 链路冒烟用
   `uv run pytest tests/test_agent_integration.py --run-integration`。

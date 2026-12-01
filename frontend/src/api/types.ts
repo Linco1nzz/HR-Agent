@@ -625,6 +625,15 @@ export interface AgentConfirm {
   suggested_field: string | null
 }
 
+/** Agent 任务的产出正文（assistant 消息 meta_data.outputs）。 */
+export interface AgentOutput {
+  kind: string
+  title: string
+  content: string
+  resource_id: string | null
+  source: 'generate' | 'write'
+}
+
 /** 消息级进度卡快照（assistant 消息 meta_data.progress）。 */
 export interface AgentProgressStep {
   step_index: number

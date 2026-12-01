@@ -12,6 +12,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AgentConfirmCard: typeof import('./components/AgentConfirmCard.vue')['default']
+    AgentOutputCard: typeof import('./components/AgentOutputCard.vue')['default']
     AgentProgressCard: typeof import('./components/AgentProgressCard.vue')['default']
     AgentStepTimeline: typeof import('./components/AgentStepTimeline.vue')['default']
     BaseChart: typeof import('./components/BaseChart.vue')['default']

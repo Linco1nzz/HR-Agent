@@ -795,24 +795,145 @@ async def _finish_with_message(
     )
 
 
-def _assistant_content(task: AgentTask, status: AgentTaskStatus, error: str | None) -> str:
-    """根据步骤结果拼装助手汇总消息。"""
+_OUTPUT_TOOL_KINDS: dict[str, str] = {
+    "generate_jd": "jd",
+    "generate_criteria": "scoring_criteria",
+    "generate_interview": "interview_plan",
+}
+_WRITE_TOOLS = frozenset({"save_resource", "edit_resource"})
+
+
+def _title_from(*sources: Any) -> str:
+    """从步骤 args / data 里取展示标题。"""
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        for key in ("title", "candidate_name", "job_title"):
+            value = source.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ""
+
+
+def _output_kind(tool: str, args: dict[str, Any], data: dict[str, Any]) -> str | None:
+    """判断一个步骤是否产生可展示的正文，以及资源类型。"""
+    if tool in _OUTPUT_TOOL_KINDS:
+        return _OUTPUT_TOOL_KINDS[tool]
+    if tool in {"rewrite_resource", "save_resource", "edit_resource"}:
+        resource = args.get("resource") or data.get("resource")
+        return resource if isinstance(resource, str) and resource else None
+    return None
+
+
+def _collect_outputs(task: AgentTask, status: AgentTaskStatus) -> list[dict[str, Any]]:
+    """收集任务的最终产出（生成 / 改写正文），供消息独立展示。
+
+    优先取落库步骤（save/edit）的 ``data.content``，没有落库正文时回退到生成 /
+    改写步骤的 ``content``；同一资源类型只保留最终一份。
+    """
+    if status != AgentTaskStatus.COMPLETED:
+        return []
+
+    candidates: list[dict[str, Any]] = []
+    titles: dict[str, str] = {}
+    order: list[str] = []
+    for step in task.steps or []:
+        if step.get("status") != AgentStepStatus.COMPLETED.value:
+            continue
+        tool = str(step.get("tool") or "")
+        args = step.get("args") or {}
+        data = step.get("data") or {}
+        if not isinstance(args, dict) or not isinstance(data, dict):
+            continue
+        kind = _output_kind(tool, args, data)
+        if kind is None:
+            continue
+        if kind not in order:
+            order.append(kind)
+        title = _title_from(data, args)
+        if title:
+            titles.setdefault(kind, title)
+
+        if tool in _OUTPUT_TOOL_KINDS or tool == "rewrite_resource":
+            content = step.get("content")
+            if isinstance(content, str) and content.strip():
+                candidates.append(
+                    {
+                        "kind": kind,
+                        "title": title,
+                        "content": content.strip(),
+                        "resource_id": None,
+                        "source": "generate",
+                    }
+                )
+            continue
+
+        payload = args.get("data")
+        if not isinstance(payload, dict):
+            continue
+        content = payload.get("content")
+        if not isinstance(content, str) or not content.strip():
+            continue
+        candidates.append(
+            {
+                "kind": kind,
+                "title": _title_from(payload, data, args) or titles.get(kind, ""),
+                "content": content.strip(),
+                "resource_id": data.get("id") or args.get("resource_id"),
+                "source": "write",
+            }
+        )
+
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for candidate in candidates:
+        grouped.setdefault(str(candidate["kind"]), []).append(candidate)
+
+    outputs: list[dict[str, Any]] = []
+    for kind in order:
+        items = grouped.get(kind) or []
+        if not items:
+            continue
+        writes = [item for item in items if item["source"] == "write"]
+        chosen = writes[-1] if writes else items[-1]
+        if not chosen.get("title"):
+            chosen["title"] = titles.get(kind, "")
+        outputs.append(chosen)
+    return outputs
+
+
+def _assistant_content(
+    task: AgentTask,
+    status: AgentTaskStatus,
+    error: str | None,
+    *,
+    outputs: list[dict[str, Any]] | None = None,
+) -> str:
+    """根据步骤结果拼装助手汇总消息。
+
+    有生成 / 改写产出时只返回正文，步骤叙述留给进度卡；没有产出时退回最后一步的
+    摘要，避免把「已定位 / 已保存」这类过程话术拼进结果里。
+    """
     if status == AgentTaskStatus.FAILED:
         return error or "任务执行失败，请稍后重试。"
     if status == AgentTaskStatus.CANCELLED:
         return "任务已取消。"
 
-    parts: list[str] = []
-    for step in task.steps or []:
-        if step.get("status") != AgentStepStatus.COMPLETED.value:
-            continue
+    if outputs is None:
+        outputs = _collect_outputs(task, status)
+    if outputs:
+        return "\n\n".join(str(item["content"]) for item in outputs)
+
+    completed = [
+        step for step in task.steps or [] if step.get("status") == AgentStepStatus.COMPLETED.value
+    ]
+    for step in reversed(completed):
         content = step.get("content")
-        summary = step.get("result_preview") or step.get("summary")
         if isinstance(content, str) and content.strip():
-            parts.append(content.strip())
-        elif isinstance(summary, str) and summary.strip():
-            parts.append(summary.strip())
-    return "\n\n".join(parts) if parts else "任务已完成。"
+            return content.strip()
+        summary = step.get("result_preview") or step.get("summary")
+        if isinstance(summary, str) and summary.strip():
+            return summary.strip()
+    return "任务已完成。"
 
 
 def _progress_snapshot(task: AgentTask, status: AgentTaskStatus) -> dict[str, Any]:
@@ -866,7 +987,8 @@ async def _write_assistant_message(
     content_override: str | None = None,
 ) -> None:
     """把助手汇总写入 ``messages`` 并刷新会话统计。"""
-    content = content_override or _assistant_content(task, status, error)
+    outputs = _collect_outputs(task, status)
+    content = content_override or _assistant_content(task, status, error, outputs=outputs)
     record = Message(
         conversation_id=task.conversation_id,
         role="assistant",
@@ -874,6 +996,7 @@ async def _write_assistant_message(
         meta_data={
             "task_id": str(task.id),
             "status": status.value,
+            "outputs": outputs,
             "steps": [
                 {
                     "tool": step.get("tool"),

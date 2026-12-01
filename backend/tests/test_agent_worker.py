@@ -768,15 +768,102 @@ def test_task_snapshot_matches_read_contract() -> None:
     assert snapshot["pending_confirm"]["tool"] == "save_resource"
 
 
-def test_assistant_content_includes_generated_content() -> None:
-    """助手汇总消息包含生成正文与已保存结果。"""
+def test_assistant_content_only_contains_output() -> None:
+    """助手汇总只保留产出正文，不拼步骤摘要。"""
     task = _pending_save_task()
     task.steps[1] = {**task.steps[1], "status": "completed", "result_preview": "已保存 JD"}
 
     content = worker._assistant_content(task, AgentTaskStatus.COMPLETED, None)
 
-    assert "JD 正文" in content
-    assert "已保存 JD" in content
+    assert content == "JD 正文"
+    assert "已保存 JD" not in content
+    outputs = worker._collect_outputs(task, AgentTaskStatus.COMPLETED)
+    assert len(outputs) == 1
+    assert outputs[0]["kind"] == "jd"
+    assert outputs[0]["content"] == "JD 正文"
+    assert outputs[0]["title"] == "产品经理"
+
+
+def test_collect_outputs_prefers_final_content() -> None:
+    """改写后用户又调整了正文时，产出取最终落库内容。"""
+    task = make_task(
+        status=AgentTaskStatus.COMPLETED.value,
+        steps=[
+            make_step(
+                0,
+                "rewrite_resource",
+                status="completed",
+                args={"resource": "jd"},
+                content="旧正文",
+                data={"title": "Java 后端工程师"},
+            ),
+            make_step(
+                1,
+                "edit_resource",
+                status="completed",
+                args={
+                    "resource": "jd",
+                    "resource_id": "jd-1",
+                    "data": {"content": "新正文"},
+                },
+                data={"resource": "jd", "id": "jd-1", "title": "Java 后端工程师"},
+            ),
+        ],
+    )
+
+    outputs = worker._collect_outputs(task, AgentTaskStatus.COMPLETED)
+
+    assert len(outputs) == 1
+    assert outputs[0]["content"] == "新正文"
+    assert outputs[0]["resource_id"] == "jd-1"
+
+
+def test_collect_outputs_multiple_kinds() -> None:
+    """一个任务有多个资源产出时逐块保留。"""
+    task = make_task(
+        status=AgentTaskStatus.COMPLETED.value,
+        steps=[
+            make_step(0, "generate_jd", status="completed", content="JD 正文"),
+            make_step(
+                1,
+                "save_resource",
+                status="completed",
+                args={"resource": "jd", "data": {"title": "Java", "content": "JD 正文"}},
+                data={"resource": "jd", "id": "jd-1", "title": "Java"},
+            ),
+            make_step(2, "generate_criteria", status="completed", content="评分标准正文"),
+            make_step(
+                3,
+                "save_resource",
+                status="completed",
+                args={
+                    "resource": "scoring_criteria",
+                    "data": {"title": "Java 评分标准", "content": "评分标准正文"},
+                },
+                data={"resource": "scoring_criteria", "id": "sc-1", "title": "Java 评分标准"},
+            ),
+        ],
+    )
+
+    outputs = worker._collect_outputs(task, AgentTaskStatus.COMPLETED)
+
+    assert [item["kind"] for item in outputs] == ["jd", "scoring_criteria"]
+    assert outputs[1]["content"] == "评分标准正文"
+
+
+def test_assistant_content_falls_back_to_last_summary() -> None:
+    """没有正文产出的任务只回最后一步摘要。"""
+    task = make_task(
+        status=AgentTaskStatus.COMPLETED.value,
+        steps=[
+            make_step(0, "resolve_resource", status="completed", content="已定位"),
+            make_step(1, "delete_resource", status="completed", content="已删除 JD"),
+        ],
+    )
+
+    content = worker._assistant_content(task, AgentTaskStatus.COMPLETED, None)
+
+    assert content == "已删除 JD"
 
 
 def test_assistant_content_failed_uses_error() -> None:
