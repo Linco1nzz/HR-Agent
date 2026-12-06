@@ -28,7 +28,7 @@ class ToolResult:
 
     content: str = ""
     preview: str = ""
-    data: dict[str, Any] = field(default_factory=dict)
+    result: dict[str, Any] = field(default_factory=dict)
     next_step: dict[str, Any] | None = None
     pending: dict[str, Any] | None = None
     persisted: bool = False

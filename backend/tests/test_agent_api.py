@@ -306,7 +306,7 @@ def test_confirm_accepts_edited_params(
                 "status": "waiting_confirm",
                 "args": {"title": "产品经理"},
                 "summary": "",
-                "result_preview": None,
+                "preview": None,
                 "content": None,
                 "error": None,
                 "editable": True,

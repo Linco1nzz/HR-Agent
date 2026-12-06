@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from app.services.agent import registry
-from app.services.agent.planner_types import PlannedStep, PlanResult, ValueRef
+from app.services.agent.planner_types import PlannedStep, PlanResult, StepRef
 from app.services.agent.resources import RESOURCE_LABELS
 
 #: 无法拆解时的兜底回复
@@ -178,7 +178,7 @@ def plan_with_rules(message: str) -> PlanResult:
                         registry.ToolName.DELETE_RESOURCE,
                         {"resource": resource},
                         f"删除{RESOURCE_LABELS.get(resource, resource)}",
-                        target_ref=0,
+                        refs={"target": StepRef(step=0)},
                     ),
                 ],
                 source="rules",
@@ -191,7 +191,7 @@ def plan_with_rules(message: str) -> PlanResult:
                     registry.ToolName.REWRITE_RESOURCE,
                     {"resource": resource, "instruction": text},
                     f"改写{RESOURCE_LABELS.get(resource, resource)}",
-                    target_ref=0,
+                    refs={"target": StepRef(step=0)},
                 ),
             ],
             source="rules",
@@ -243,14 +243,16 @@ def guided_edit_result(text: str) -> PlanResult | None:
                 registry.ToolName.COLLECT_EDIT,
                 {"resource": resource, "field": field_name},
                 f"确定要修改的{label}内容",
-                target_ref=0,
+                refs={"target": StepRef(step=0)},
             ),
             PlannedStep(
                 registry.ToolName.REWRITE_RESOURCE,
                 {"resource": resource},
                 f"改写{label}",
-                target_ref=0,
-                binds={"instruction": ValueRef(ref=1, key="instruction")},
+                refs={
+                    "target": StepRef(step=0),
+                    "instruction": StepRef(step=1, field="instruction"),
+                },
             ),
         ],
         source="rules",

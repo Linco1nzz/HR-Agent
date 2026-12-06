@@ -54,16 +54,16 @@ def test_confirm_rules_follow_adr_0004_0007() -> None:
 
 
 def test_target_metadata_declared() -> None:
-    """需要目标资源的工具声明 target_arg，供 Planner 用引用绑定。"""
-    assert registry.TOOL_SPECS["edit_resource"].target_arg == "resource_id"
-    assert registry.TOOL_SPECS["delete_resource"].target_arg == "resource_id"
-    assert registry.TOOL_SPECS["rewrite_resource"].target_arg == "resource_id"
-    assert registry.TOOL_SPECS["collect_edit"].target_arg == "resource_id"
-    assert registry.TOOL_SPECS["generate_criteria"].target_arg == "job_description_id"
-    assert registry.TOOL_SPECS["generate_criteria"].target_resource == "jd"
-    assert registry.TOOL_SPECS["generate_interview"].target_arg == "resume_evaluation_id"
-    assert registry.TOOL_SPECS["score_resume"].target_arg == "job_description_id"
-    assert registry.TOOL_SPECS["save_resource"].target_arg is None
+    """需要目标资源的工具声明 target_field，供 Planner 用引用绑定。"""
+    assert registry.TOOL_SPECS["edit_resource"].target_field == "resource_id"
+    assert registry.TOOL_SPECS["delete_resource"].target_field == "resource_id"
+    assert registry.TOOL_SPECS["rewrite_resource"].target_field == "resource_id"
+    assert registry.TOOL_SPECS["collect_edit"].target_field == "resource_id"
+    assert registry.TOOL_SPECS["generate_criteria"].target_field == "job_description_id"
+    assert registry.TOOL_SPECS["generate_criteria"].target_type == "jd"
+    assert registry.TOOL_SPECS["generate_interview"].target_field == "resume_evaluation_id"
+    assert registry.TOOL_SPECS["score_resume"].target_field == "job_description_id"
+    assert registry.TOOL_SPECS["save_resource"].target_field is None
 
 
 def test_tool_catalog_is_json_schema() -> None:
@@ -127,11 +127,11 @@ def test_score_resume_requires_exactly_one_resume_source() -> None:
 def test_save_and_edit_require_data() -> None:
     """保存 / 编辑必须带字段，空 data 会失败。"""
     with pytest.raises(AgentToolValidationError):
-        registry.validate_tool_args("save_resource", {"resource": "jd", "data": {}})
+        registry.validate_tool_args("save_resource", {"resource": "jd", "fields": {}})
     with pytest.raises(AgentToolValidationError):
         registry.validate_tool_args(
             "edit_resource",
-            {"resource": "jd", "resource_id": str(uuid4()), "data": {}},
+            {"resource": "jd", "resource_id": str(uuid4()), "fields": {}},
         )
 
 
@@ -156,14 +156,14 @@ def test_resolve_defaults_to_recent() -> None:
 
 
 def test_edit_allows_deferred_target() -> None:
-    """目标 ID 允许缺省：计划阶段由 target.ref 延迟绑定。"""
+    """目标 ID 允许缺省：计划阶段由 refs.target 延迟绑定。"""
     params = registry.validate_tool_args(
         "edit_resource",
-        {"resource": "jd", "data": {"location": "深圳"}},
+        {"resource": "jd", "fields": {"location": "深圳"}},
     )
     assert params.resource_id is None
     with pytest.raises(AgentToolValidationError):
-        registry.validate_tool_args("edit_resource", {"resource": "jd", "data": {}})
+        registry.validate_tool_args("edit_resource", {"resource": "jd", "fields": {}})
 
 
 def test_rewrite_allows_bound_instruction() -> None:

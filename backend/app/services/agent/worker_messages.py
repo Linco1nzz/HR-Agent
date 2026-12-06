@@ -28,17 +28,17 @@ def _title_from(*sources: Any) -> str:
     return ""
 
 
-def _output_kind(tool: str, args: dict[str, Any], data: dict[str, Any]) -> str | None:
+def _output_resource(tool: str, args: dict[str, Any], result: dict[str, Any]) -> str | None:
     """判断一个步骤是否产生可展示的正文，以及资源类型。"""
-    output_kind = registry.OUTPUT_TOOL_KINDS.get(tool)
-    if output_kind is not None:
-        return output_kind
+    output_resource = registry.OUTPUT_TOOL_KINDS.get(tool)
+    if output_resource is not None:
+        return output_resource
     if tool in {
         registry.ToolName.REWRITE_RESOURCE,
         registry.ToolName.SAVE_RESOURCE,
         registry.ToolName.EDIT_RESOURCE,
     }:
-        resource = args.get("resource") or data.get("resource")
+        resource = args.get("resource") or result.get("resource")
         return resource if isinstance(resource, str) and resource else None
     return None
 
@@ -46,7 +46,7 @@ def _output_kind(tool: str, args: dict[str, Any], data: dict[str, Any]) -> str |
 def collect_outputs(task: AgentTask, status: AgentTaskStatus) -> list[dict[str, Any]]:
     """收集任务的最终产出（生成 / 改写正文），供消息独立展示。
 
-    优先取落库步骤（save/edit）的 ``data.content``，没有落库正文时回退到生成 /
+    优先取落库步骤（save/edit）的 ``result.content``，没有落库正文时回退到生成 /
     改写步骤的 ``content``；同一资源类型只保留最终一份。
     """
     if status != AgentTaskStatus.COMPLETED:
@@ -60,15 +60,15 @@ def collect_outputs(task: AgentTask, status: AgentTaskStatus) -> list[dict[str, 
             continue
         tool = str(step.get("tool") or "")
         args = step.get("args") or {}
-        data = step.get("data") or {}
-        if not isinstance(args, dict) or not isinstance(data, dict):
+        result = step.get("result") or {}
+        if not isinstance(args, dict) or not isinstance(result, dict):
             continue
-        kind = _output_kind(tool, args, data)
+        kind = _output_resource(tool, args, result)
         if kind is None:
             continue
         if kind not in order:
             order.append(kind)
-        title = _title_from(data, args)
+        title = _title_from(result, args)
         if title:
             titles.setdefault(kind, title)
 
@@ -77,7 +77,7 @@ def collect_outputs(task: AgentTask, status: AgentTaskStatus) -> list[dict[str, 
             if isinstance(content, str) and content.strip():
                 candidates.append(
                     {
-                        "kind": kind,
+                        "resource": kind,
                         "title": title,
                         "content": content.strip(),
                         "resource_id": None,
@@ -86,7 +86,7 @@ def collect_outputs(task: AgentTask, status: AgentTaskStatus) -> list[dict[str, 
                 )
             continue
 
-        payload = args.get("data")
+        payload = args.get("fields")
         if not isinstance(payload, dict):
             continue
         content = payload.get("content")
@@ -94,17 +94,17 @@ def collect_outputs(task: AgentTask, status: AgentTaskStatus) -> list[dict[str, 
             continue
         candidates.append(
             {
-                "kind": kind,
-                "title": _title_from(payload, data, args) or titles.get(kind, ""),
+                "resource": kind,
+                "title": _title_from(payload, result, args) or titles.get(kind, ""),
                 "content": content.strip(),
-                "resource_id": data.get("id") or args.get("resource_id"),
+                "resource_id": result.get("id") or args.get("resource_id"),
                 "source": "write",
             }
         )
 
     grouped: dict[str, list[dict[str, Any]]] = {}
     for candidate in candidates:
-        grouped.setdefault(str(candidate["kind"]), []).append(candidate)
+        grouped.setdefault(str(candidate["resource"]), []).append(candidate)
 
     outputs: list[dict[str, Any]] = []
     for kind in order:
@@ -148,7 +148,7 @@ def assistant_content(
         content = step.get("content")
         if isinstance(content, str) and content.strip():
             return content.strip()
-        summary = step.get("result_preview") or step.get("summary")
+        summary = step.get("preview") or step.get("summary")
         if isinstance(summary, str) and summary.strip():
             return summary.strip()
     return "任务已完成。"
@@ -188,7 +188,7 @@ def progress_snapshot(task: AgentTask, status: AgentTaskStatus) -> dict[str, Any
                 "name": step.get("name"),
                 "summary": step.get("summary"),
                 "status": step.get("status"),
-                "result_preview": step.get("result_preview"),
+                "preview": step.get("preview"),
             }
             for step in task.steps or []
         ],

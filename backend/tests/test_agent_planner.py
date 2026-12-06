@@ -79,7 +79,7 @@ def test_rules_plan_edit_jd_uses_resolve_and_rewrite() -> None:
     assert [step.tool for step in result.steps] == ["resolve_resource", "rewrite_resource"]
     assert result.steps[0].args["resource"] == "jd"
     assert result.steps[0].args["keyword"] == "算法工程师"
-    assert result.steps[1].target_ref == 0
+    assert result.steps[1].refs["target"].step == 0
 
 
 def test_rules_plan_delete_jd_uses_resolve_and_delete() -> None:
@@ -87,7 +87,7 @@ def test_rules_plan_delete_jd_uses_resolve_and_delete() -> None:
     result = planner_rules.plan_with_rules("删除算法工程师的JD")
     assert result.intent == "delete"
     assert [step.tool for step in result.steps] == ["resolve_resource", "delete_resource"]
-    assert result.steps[1].target_ref == 0
+    assert result.steps[1].refs["target"].step == 0
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +122,7 @@ async def test_plan_uses_llm_output(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def test_plan_accepts_target_reference(monkeypatch: pytest.MonkeyPatch) -> None:
-    """写步骤用 target.ref 引用定位步骤，args 里不写死 ID。"""
+    """写步骤用 refs.target 引用定位步骤，args 里不写死 ID。"""
     monkeypatch.setattr(settings, "deepseek_api_key", "test-key")
     fake = FakeLLM(
         _payload(
@@ -137,7 +137,7 @@ async def test_plan_accepts_target_reference(monkeypatch: pytest.MonkeyPatch) ->
                     {
                         "tool": "rewrite_resource",
                         "args": {"resource": "jd", "instruction": "把 base 地改为深圳"},
-                        "target": {"ref": 0},
+                        "refs": {"target": {"step": 0}},
                         "summary": "改写 JD",
                     },
                 ],
@@ -150,7 +150,7 @@ async def test_plan_accepts_target_reference(monkeypatch: pytest.MonkeyPatch) ->
 
     assert result.source == "llm"
     assert result.intent == "edit"
-    assert result.steps[1].target_ref == 0
+    assert result.steps[1].refs["target"].step == 0
 
 
 async def test_plan_rejects_write_intent_without_write_step(
@@ -177,7 +177,7 @@ async def test_plan_rejects_write_intent_without_write_step(
 
 
 async def test_plan_rejects_forward_target_reference(monkeypatch: pytest.MonkeyPatch) -> None:
-    """target.ref 只能指向更早的步骤。"""
+    """refs.target 只能指向更早的步骤。"""
     monkeypatch.setattr(settings, "deepseek_api_key", "test-key")
     fake = FakeLLM(
         _payload(
@@ -187,7 +187,7 @@ async def test_plan_rejects_forward_target_reference(monkeypatch: pytest.MonkeyP
                     {
                         "tool": "rewrite_resource",
                         "args": {"resource": "jd", "instruction": "改"},
-                        "target": {"ref": 0},
+                        "refs": {"target": {"step": 0}},
                     }
                 ],
             }
@@ -203,7 +203,7 @@ async def test_plan_rejects_forward_target_reference(monkeypatch: pytest.MonkeyP
 async def test_plan_rejects_target_reference_to_non_resolve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """target.ref 必须指向 resolve_resource。"""
+    """refs.target 必须指向 resolve_resource。"""
     monkeypatch.setattr(settings, "deepseek_api_key", "test-key")
     fake = FakeLLM(
         _payload(
@@ -214,7 +214,7 @@ async def test_plan_rejects_target_reference_to_non_resolve(
                     {
                         "tool": "rewrite_resource",
                         "args": {"resource": "jd", "instruction": "改"},
-                        "target": {"ref": 0},
+                        "refs": {"target": {"step": 0}},
                     },
                 ],
             }
@@ -398,7 +398,7 @@ def test_rules_guided_edit_for_field_only() -> None:
         "rewrite_resource",
     ]
     assert result.steps[1].args["field"] == "salary_range"
-    assert result.steps[2].binds["instruction"].ref == 1
+    assert result.steps[2].refs["instruction"].step == 1
 
 
 def test_rules_complete_edit_skips_collect() -> None:
@@ -424,7 +424,7 @@ async def test_plan_synthesizes_guided_steps_for_field_only(
         "collect_edit",
         "rewrite_resource",
     ]
-    assert result.steps[2].binds["instruction"].key == "instruction"
+    assert result.steps[2].refs["instruction"].field == "instruction"
 
 
 async def test_plan_accepts_collect_and_bind(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -439,13 +439,15 @@ async def test_plan_accepts_collect_and_bind(monkeypatch: pytest.MonkeyPatch) ->
                     {
                         "tool": "collect_edit",
                         "args": {"resource": "jd", "field": "salary_range"},
-                        "target": {"ref": 0},
+                        "refs": {"target": {"step": 0}},
                     },
                     {
                         "tool": "rewrite_resource",
                         "args": {"resource": "jd"},
-                        "target": {"ref": 0},
-                        "bind": {"instruction": {"ref": 1, "key": "instruction"}},
+                        "refs": {
+                            "target": {"step": 0},
+                            "instruction": {"step": 1, "field": "instruction"},
+                        },
                     },
                 ],
             }
@@ -456,7 +458,7 @@ async def test_plan_accepts_collect_and_bind(monkeypatch: pytest.MonkeyPatch) ->
     result = await planner.plan("我想修改薪资")
 
     assert result.source == "llm"
-    assert result.steps[2].binds["instruction"].ref == 1
+    assert result.steps[2].refs["instruction"].step == 1
 
 
 async def test_plan_rejects_collect_without_rewrite(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -471,7 +473,7 @@ async def test_plan_rejects_collect_without_rewrite(monkeypatch: pytest.MonkeyPa
                     {
                         "tool": "collect_edit",
                         "args": {"resource": "jd", "field": "salary_range"},
-                        "target": {"ref": 0},
+                        "refs": {"target": {"step": 0}},
                     },
                 ],
             }

@@ -149,11 +149,11 @@ class SaveResourceParams(ToolParams):
     """把生成结果落库（确认卡片的参数即保存字段）。"""
 
     resource: ResourceType = Field(description="资源类型")
-    data: dict[str, Any] = Field(default_factory=dict, description="落库字段")
+    fields: dict[str, Any] = Field(default_factory=dict, description="落库字段")
 
     @model_validator(mode="after")
-    def _require_data(self) -> SaveResourceParams:
-        if not self.data:
+    def _require_fields(self) -> SaveResourceParams:
+        if not self.fields:
             raise ValueError("保存内容不能为空")
         return self
 
@@ -165,11 +165,11 @@ class EditResourceParams(ToolParams):
     resource_id: UUID | None = Field(
         default=None, description="资源 ID（由定位步骤绑定，禁止编造）"
     )
-    data: dict[str, Any] = Field(default_factory=dict, description="要修改的字段")
+    fields: dict[str, Any] = Field(default_factory=dict, description="要修改的字段")
 
     @model_validator(mode="after")
-    def _require_data(self) -> EditResourceParams:
-        if not self.data:
+    def _require_fields(self) -> EditResourceParams:
+        if not self.fields:
             raise ValueError("修改内容不能为空")
         return self
 
@@ -196,17 +196,17 @@ class ToolSpec:
     #: 确认卡片是否允许修改参数
     editable: bool
     #: 目标资源字段名：该参数由「定位步骤」绑定，计划阶段允许缺省
-    target_arg: str | None = None
+    target_field: str | None = None
     #: 期望的目标资源类型（None 表示由 args.resource 决定）
-    target_resource: QueryResourceType | None = None
+    target_type: QueryResourceType | None = None
     #: 允许出现在哪些 plan intent 下（同一工具可以属于多个 intent）
     intents: frozenset[str] = frozenset()
     #: 是否算 plan 里的“写步骤”（生成类不算，它们会自动追加保存）
     is_write: bool = False
     #: 生成正文对应的资源类型（用于产出卡）
-    output_kind: str | None = None
+    output_resource: str | None = None
     #: 是否算工作流的“动作类步骤”（用于下一步建议）
-    is_action: bool = False
+    workflow_action: bool = False
 
 
 #: 工具注册表：SPEC 的 AVAILABLE_TOOLS 由它派生。
@@ -219,7 +219,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         require_confirm=True,
         editable=True,
         intents=frozenset({"generate", "save"}),
-        output_kind="jd",
+        output_resource="jd",
     ),
     "generate_criteria": ToolSpec(
         name=ToolName.GENERATE_CRITERIA,
@@ -228,10 +228,10 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=GenerateCriteriaParams,
         require_confirm=False,
         editable=False,
-        target_arg="job_description_id",
-        target_resource="jd",
+        target_field="job_description_id",
+        target_type="jd",
         intents=frozenset({"generate", "save"}),
-        output_kind="scoring_criteria",
+        output_resource="scoring_criteria",
     ),
     "generate_interview": ToolSpec(
         name=ToolName.GENERATE_INTERVIEW,
@@ -240,10 +240,10 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=GenerateInterviewParams,
         require_confirm=False,
         editable=False,
-        target_arg="resume_evaluation_id",
-        target_resource="resume_evaluation",
+        target_field="resume_evaluation_id",
+        target_type="resume_evaluation",
         intents=frozenset({"generate", "save"}),
-        output_kind="interview_plan",
+        output_resource="interview_plan",
     ),
     "score_resume": ToolSpec(
         name=ToolName.SCORE_RESUME,
@@ -252,10 +252,10 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=ScoreResumeParams,
         require_confirm=True,
         editable=True,
-        target_arg="job_description_id",
-        target_resource="jd",
+        target_field="job_description_id",
+        target_type="jd",
         intents=frozenset({"generate"}),
-        is_action=True,
+        workflow_action=True,
     ),
     "query_resource": ToolSpec(
         name=ToolName.QUERY_RESOURCE,
@@ -287,7 +287,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=CollectEditParams,
         require_confirm=False,
         editable=False,
-        target_arg="resource_id",
+        target_field="resource_id",
         intents=frozenset({"edit"}),
         is_write=True,
     ),
@@ -300,7 +300,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=RewriteResourceParams,
         require_confirm=False,
         editable=False,
-        target_arg="resource_id",
+        target_field="resource_id",
         intents=frozenset({"edit"}),
         is_write=True,
     ),
@@ -313,7 +313,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         editable=True,
         intents=frozenset({"save"}),
         is_write=True,
-        is_action=True,
+        workflow_action=True,
     ),
     "edit_resource": ToolSpec(
         name=ToolName.EDIT_RESOURCE,
@@ -322,10 +322,10 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=EditResourceParams,
         require_confirm=True,
         editable=True,
-        target_arg="resource_id",
+        target_field="resource_id",
         intents=frozenset({"edit"}),
         is_write=True,
-        is_action=True,
+        workflow_action=True,
     ),
     "delete_resource": ToolSpec(
         name=ToolName.DELETE_RESOURCE,
@@ -334,10 +334,10 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=DeleteResourceParams,
         require_confirm=True,
         editable=False,
-        target_arg="resource_id",
+        target_field="resource_id",
         intents=frozenset({"delete"}),
         is_write=True,
-        is_action=True,
+        workflow_action=True,
     ),
 }
 
@@ -354,12 +354,12 @@ INTENT_TOOLS: dict[str, frozenset[str]] = {
 WRITE_TOOLS = frozenset(spec.name.value for spec in TOOL_SPECS.values() if spec.is_write)
 #: 生成正文对应的资源类型
 OUTPUT_TOOL_KINDS: dict[str, str] = {
-    spec.name.value: spec.output_kind
+    spec.name.value: spec.output_resource
     for spec in TOOL_SPECS.values()
-    if spec.output_kind is not None
+    if spec.output_resource is not None
 }
 #: 工作流的动作类步骤
-ACTION_TOOLS = frozenset(spec.name.value for spec in TOOL_SPECS.values() if spec.is_action)
+ACTION_TOOLS = frozenset(spec.name.value for spec in TOOL_SPECS.values() if spec.workflow_action)
 
 #: SPEC 2.5 要求的原子工具清单：工具名 → 中文名 / 是否需要确认
 AVAILABLE_TOOLS: dict[str, dict[str, Any]] = {
@@ -402,8 +402,8 @@ def tool_catalog() -> list[dict[str, Any]]:
             "name_cn": spec.name_cn,
             "description": spec.description,
             "require_confirm": spec.require_confirm,
-            "target_arg": spec.target_arg,
-            "target_resource": spec.target_resource,
+            "target_field": spec.target_field,
+            "target_type": spec.target_type,
             "parameters": spec.params_model.model_json_schema(),
         }
         for spec in TOOL_SPECS.values()

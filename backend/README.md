@@ -590,14 +590,14 @@ SSE 事件序列：`meta`（消息 id / 路由 / 改写 / 关键词）→ `sourc
 | `delete_resource` | 软删除（归档）资源 | 是 | 否 |
 
 - 规划：`app/services/agent/planner.py` 复用 DeepSeek 输出严格 JSON（`intent` + 步骤 +
-  `target.ref` / `bind`）并做白名单 / schema / 引用校验，模型不可用或输出非法时降级为关键词规则；
+  `refs`）并做白名单 / schema / 引用校验，模型不可用或输出非法时降级为关键词规则；
   写意图（edit / delete / save）的计划缺少写步骤会被拒绝（ADR 0009）；
-- 目标绑定：写步骤不写死 UUID，用 `target.ref` 引用前序 `resolve_resource`；执行前由
+- 目标绑定：写步骤不写死 UUID，用 `refs.target` 引用前序 `resolve_resource`；执行前由
   Worker 绑定并重新校验参数。多候选 / 0 命中分别挂起 `select_target` / `retry_target`；
   删除与纯字段编辑把选目标并入确认卡片（`pending_confirm.candidates`）；
 - 分步修改：用户只说字段没给新值（如「我想修改薪资」）时，计划固定为
   `resolve_resource → collect_edit → rewrite_resource`；`collect_edit` 挂起
-  `edit_form`，表单提交的字段 / 新值写入步骤 `data`，`rewrite` 通过 `bind` 取
+  `edit_form`，表单提交的字段 / 新值写入步骤 `result`，`rewrite` 通过 `refs.instruction` 取
   `instruction` 后改写并追加保存确认；
 - 改写：`rewrite_resource` 读原文 → LLM 只改相关部分 → 追加 `edit_resource` 确认步骤，
   确认卡片展示字段 diff，落库前必须确认（ADR 0007）；
@@ -611,7 +611,7 @@ SSE 事件序列：`meta`（消息 id / 路由 / 改写 / 关键词）→ `sourc
 - 进度：任务终态的助手消息把进度快照（步骤 + 确认记录）写进 `meta_data.progress`，
   前端渲染为可折叠卡片，刷新 / 切换会话后仍可回看；
 - 产出：助手消息把生成 / 改写正文写进 `meta_data.outputs`（优先取最终落库的
-  `data.content`），前端渲染为独立产出卡（标题、正文、复制、超长折叠）；步骤叙述只留在
+  `result.content`），前端渲染为独立产出卡（标题、正文、复制、超长折叠）；步骤叙述只留在
   进度卡，不再拼进消息正文；评分 / 删除 / 仅保存任务仍是一句摘要；
 - 下一步建议：`backend/config/agent_workflow.yaml` 配置主链映射（保存 JD → 生成评分标准、
   保存评分标准 → 给简历评分、评分完成 → 生成面试方案），按“最后一个动作类步骤”匹配，

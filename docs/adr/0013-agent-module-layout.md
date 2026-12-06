@@ -21,8 +21,9 @@ planner、worker、workflow 各写一份，`strip_markdown` 被多个业务 serv
 - `worker.py`：状态机（run / resume / advance / execute / suspend / binding）；
 - `worker_context.py`：最近消息与最近产物；
 - `worker_messages.py`：助手消息（content / outputs / progress / decisions / suggestions）；
-- `registry.py`：工具契约，新增 `intents` / `is_write` / `output_kind` / `is_action`，
-  派生 `INTENT_TOOLS` / `WRITE_TOOLS` / `OUTPUT_TOOL_KINDS` / `ACTION_TOOLS`；
+- `registry.py`：工具契约，新增 `intents` / `is_write` / `output_resource` /
+  `workflow_action`，派生 `INTENT_TOOLS` / `WRITE_TOOLS` / `OUTPUT_TOOL_KINDS` /
+  `ACTION_TOOLS`；
 - `app/services/text.py`：`strip_markdown` 从 `jd_service` 抽出。
 
 同时用 `ToolName`、`AgentPendingKind`、`AgentDecisionAction` 替代散落的裸字符串。

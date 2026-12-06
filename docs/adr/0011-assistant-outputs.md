@@ -2,6 +2,8 @@
 
 Status: Accepted (2026-12-01)
 
+> 命名注记（ADR 0014）：下文的 `result_preview` 现为 `preview`，`data` 现为 `result`。
+
 原先助手消息把每个已完成步骤的 `content` / `result_preview` 用空行拼成一条文本，
 生成 JD / 评分标准 / 面试方案的正文会和「已定位」「已保存（uuid）」这类步骤话术
 混在同一个气泡里，看不出哪部分是真正的产出。决定：任务结束时由 Worker 收集

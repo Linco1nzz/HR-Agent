@@ -2,6 +2,8 @@
 
 Status: Accepted (2026-12-02)
 
+> 命名注记（ADR 0014）：下文的步骤 `data` 现为 `result`，`args.data` 现为 `args.fields`。
+
 任务完成后需要给用户一个可点的“下一步”（JD 保存后生成评分标准、评分标准保存后
 给简历评分、评分后生成面试方案）。决定：在 `backend/config/agent_workflow.yaml`
 维护映射表，按“最后一个动作类步骤”匹配（`save_resource` / `score_resume` /

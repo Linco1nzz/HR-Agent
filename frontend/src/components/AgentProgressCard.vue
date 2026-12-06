@@ -116,8 +116,8 @@ function statusOf(value: AgentStepStatus): { label: string; tag: TagType; icon: 
                 {{ statusOf(step.status).label }}
               </el-tag>
             </div>
-            <p v-if="step.result_preview || step.summary" class="agent-progress__text">
-              {{ step.result_preview || step.summary }}
+            <p v-if="step.preview || step.summary" class="agent-progress__text">
+              {{ step.preview || step.summary }}
             </p>
           </div>
         </li>

@@ -95,7 +95,7 @@ async def test_resolve_unique_binds_target(monkeypatch: pytest.MonkeyPatch) -> N
     result = await _call_resolve(adapter, monkeypatch)
 
     assert result.pending is None
-    assert result.data["bound"]["title"] == "算法工程师"
+    assert result.result["selected"]["title"] == "算法工程师"
     assert "已定位" in result.content
 
 
@@ -107,8 +107,8 @@ async def test_resolve_multiple_returns_candidates(monkeypatch: pytest.MonkeyPat
     result = await _call_resolve(adapter, monkeypatch)
 
     assert result.pending is not None
-    assert result.pending["kind"] == "select_target"
-    assert [item["id"] for item in result.data["candidates"]] == [first.id, second.id]
+    assert result.pending["type"] == "select_target"
+    assert [item["id"] for item in result.result["candidates"]] == [first.id, second.id]
 
 
 async def test_resolve_zero_hit_asks_for_keyword(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -117,8 +117,8 @@ async def test_resolve_zero_hit_asks_for_keyword(monkeypatch: pytest.MonkeyPatch
     result = await _call_resolve(adapter, monkeypatch)
 
     assert result.pending is not None
-    assert result.pending["kind"] == "retry_target"
-    assert result.data["candidates"] == []
+    assert result.pending["type"] == "retry_target"
+    assert result.result["candidates"] == []
 
 
 async def test_resolve_prefers_recent_artifact(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -132,7 +132,7 @@ async def test_resolve_prefers_recent_artifact(monkeypatch: pytest.MonkeyPatch) 
     )
 
     assert result.pending is None
-    assert result.data["bound"]["id"] == recent_id
+    assert result.result["selected"]["id"] == recent_id
 
 
 async def test_resolve_keyword_filters_recent(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -148,7 +148,7 @@ async def test_resolve_keyword_filters_recent(monkeypatch: pytest.MonkeyPatch) -
     )
 
     assert result.pending is None
-    assert result.data["bound"]["id"] == global_ref.id
+    assert result.result["selected"]["id"] == global_ref.id
 
 
 def _rewrite_params(instruction: str = "把 base 地改为深圳") -> Any:
@@ -183,7 +183,7 @@ async def test_collect_edit_returns_form_pending(
     )
 
     assert result.pending is not None
-    assert result.pending["kind"] == "edit_form"
+    assert result.pending["type"] == "edit_form"
     assert result.pending["suggested_field"] == "location"
     keys = {item["key"] for item in result.pending["fields"]}
     assert keys == {"title", "location"}
@@ -220,8 +220,8 @@ async def test_rewrite_builds_save_step_with_diff(
 
     assert result.next_step is not None
     assert result.next_step["tool"] == "edit_resource"
-    assert result.next_step["args"]["data"]["location"] == "深圳"
-    assert "工作地点：深圳" in result.next_step["args"]["data"]["content"]
+    assert result.next_step["args"]["fields"]["location"] == "深圳"
+    assert "工作地点：深圳" in result.next_step["args"]["fields"]["content"]
     fields = {item["field"]: item for item in result.next_step["diff"]}
     assert fields["location"]["before"] == "长沙"
     assert fields["location"]["after"] == "深圳"

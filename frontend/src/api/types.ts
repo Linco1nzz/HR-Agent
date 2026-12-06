@@ -566,9 +566,10 @@ export type AgentConfirmAction = 'confirm' | 'cancel'
 /** 挂起类型：普通确认 / 选目标 / 补关键词重试 / 填修改内容。 */
 export type AgentPendingKind = 'confirm' | 'select_target' | 'retry_target' | 'edit_form'
 
-/** 目标引用：指向更早的定位步骤。 */
-export interface AgentStepTarget {
-  ref: number
+/** 对更早步骤产出的引用。 */
+export interface AgentStepRef {
+  step: number
+  field: string | null
 }
 
 /** 改写结果的字段级变更。 */
@@ -599,9 +600,9 @@ export interface AgentStep {
   status: AgentStepStatus
   args: Record<string, unknown>
   summary: string
-  target: AgentStepTarget | null
+  refs: Record<string, AgentStepRef> | null
   diff: AgentFieldDiff[] | null
-  result_preview: string | null
+  preview: string | null
   content: string | null
   error: string | null
   editable: boolean
@@ -615,19 +616,19 @@ export interface AgentConfirm {
   summary: string
   args: Record<string, unknown>
   editable: boolean
-  kind: AgentPendingKind
+  type: AgentPendingKind
   resource: string | null
   candidates: AgentCandidate[]
-  target_arg: string | null
+  target_field: string | null
   diff: AgentFieldDiff[] | null
-  target: AgentCandidate | null
+  selected_target: AgentCandidate | null
   fields: AgentEditField[]
   suggested_field: string | null
 }
 
 /** Agent 任务的产出正文（assistant 消息 meta_data.outputs）。 */
 export interface AgentOutput {
-  kind: string
+  resource: string
   title: string
   content: string
   resource_id: string | null
@@ -638,7 +639,7 @@ export interface AgentOutput {
 export interface AgentSuggestion {
   label: string
   value: string
-  kind: 'next_action' | 'clarify'
+  type: 'next_action' | 'clarify'
   next_tool?: string
 }
 
@@ -649,7 +650,7 @@ export interface AgentProgressStep {
   name: string
   summary: string
   status: AgentStepStatus
-  result_preview: string | null
+  preview: string | null
 }
 
 /** 用户在挂起环节做出的决定。 */

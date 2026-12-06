@@ -91,11 +91,11 @@ const resourceType = computed(() => {
 const resourceLabel = computed(() => RESOURCE_LABELS[resourceType.value] ?? '资源')
 
 /** 挂起类型：select_target / retry_target 走专用表单，其余是普通确认。 */
-const pendingKind = computed(() => props.pending?.kind ?? 'confirm')
+const pendingKind = computed(() => props.pending?.type ?? 'confirm')
 const isSelectTarget = computed(() => pendingKind.value === 'select_target')
 const isRetryTarget = computed(() => pendingKind.value === 'retry_target')
 const candidates = computed(() => props.pending?.candidates ?? [])
-const targetArg = computed(() => props.pending?.target_arg ?? '')
+const targetField = computed(() => props.pending?.target_field ?? '')
 const selectedTargetId = ref('')
 const retryKeyword = ref('')
 const editField = ref('')
@@ -133,9 +133,9 @@ function fieldLabel(field: string): string {
 /** 目标未绑定（多候选并入确认卡）时必选。 */
 const needsTarget = computed(
   () =>
-    Boolean(targetArg.value) &&
+    Boolean(targetField.value) &&
     candidates.value.length > 0 &&
-    !pendingArgs.value[targetArg.value],
+    !pendingArgs.value[targetField.value],
 )
 
 const confirmLabel = computed(() => {
@@ -212,12 +212,12 @@ function syncFromPending(): void {
   if (!pending) return
   const args = pending.args
 
-  if (pending.kind === 'select_target') {
+  if (pending.type === 'select_target') {
     if (pending.candidates.length === 1) selectedTargetId.value = pending.candidates[0].id
     return
   }
-  if (pending.kind === 'retry_target') return
-  if (pending.kind === 'edit_form') {
+  if (pending.type === 'retry_target') return
+  if (pending.type === 'edit_form') {
     const fields = pending.fields ?? []
     editField.value = pending.suggested_field || fields[0]?.key || ''
     editValue.value = ''
@@ -253,12 +253,12 @@ function syncFromPending(): void {
   }
 
   if (pending.tool === 'save_resource' || pending.tool === 'edit_resource') {
-    baseData.value = asRecord(args.data)
+    baseData.value = asRecord(args.fields)
     if (pending.tool === 'edit_resource') resourceId.value = asText(args.resource_id)
     if (pending.candidates.length === 1) {
       selectedTargetId.value = pending.candidates[0].id
-    } else if (pending.target_arg) {
-      selectedTargetId.value = asText(args[pending.target_arg])
+    } else if (pending.target_field) {
+      selectedTargetId.value = asText(args[pending.target_field])
     }
     if (resourceType.value === 'jd') {
       form.title = asText(baseData.value.title)
@@ -283,8 +283,8 @@ function syncFromPending(): void {
     resourceId.value = asText(args.resource_id)
     if (pending.candidates.length === 1) {
       selectedTargetId.value = pending.candidates[0].id
-    } else if (pending.target_arg) {
-      selectedTargetId.value = asText(args[pending.target_arg])
+    } else if (pending.target_field) {
+      selectedTargetId.value = asText(args[pending.target_field])
     }
   }
 }
@@ -396,13 +396,13 @@ function clearUpload(): void {
 }
 
 function buildParams(pending: AgentConfirm): Record<string, unknown> | undefined {
-  if (pending.kind === 'select_target') {
+  if (pending.type === 'select_target') {
     return { resource_id: selectedTargetId.value }
   }
-  if (pending.kind === 'retry_target') {
+  if (pending.type === 'retry_target') {
     return { keyword: retryKeyword.value.trim() }
   }
-  if (pending.kind === 'edit_form') {
+  if (pending.type === 'edit_form') {
     const params: Record<string, unknown> = {
       field: editField.value,
       value: editValue.value.trim(),
@@ -435,19 +435,22 @@ function buildParams(pending: AgentConfirm): Record<string, unknown> | undefined
   }
 
   if (pending.tool === 'save_resource' || pending.tool === 'edit_resource') {
-    const data = { ...baseData.value }
-    if (hasField('title')) data.title = form.title.trim()
-    if (hasField('department')) data.department = nullableText(form.department)
-    if (hasField('location')) data.location = nullableText(form.location)
-    if (hasField('salary_range')) data.salary_range = nullableText(form.salary_range)
-    if (hasField('experience_level')) data.experience_level = nullableText(form.experience_level)
-    if (hasField('education')) data.education = nullableText(form.education)
-    if (hasField('job_type')) data.job_type = nullableText(form.job_type)
-    if (hasField('requirements')) data.requirements = nullableText(form.requirements)
-    if (hasField('total_score')) data.total_score = form.total_score.trim() || '100'
-    if (hasField('candidate_name')) data.candidate_name = form.candidate_name.trim()
-    if (hasField('candidate_position')) data.candidate_position = form.candidate_position.trim()
-    const params: Record<string, unknown> = { resource: pending.args.resource, data }
+    const fields = { ...baseData.value }
+    if (hasField('title')) fields.title = form.title.trim()
+    if (hasField('department')) fields.department = nullableText(form.department)
+    if (hasField('location')) fields.location = nullableText(form.location)
+    if (hasField('salary_range')) fields.salary_range = nullableText(form.salary_range)
+    if (hasField('experience_level')) fields.experience_level = nullableText(form.experience_level)
+    if (hasField('education')) fields.education = nullableText(form.education)
+    if (hasField('job_type')) fields.job_type = nullableText(form.job_type)
+    if (hasField('requirements')) fields.requirements = nullableText(form.requirements)
+    if (hasField('total_score')) fields.total_score = form.total_score.trim() || '100'
+    if (hasField('candidate_name')) fields.candidate_name = form.candidate_name.trim()
+    if (hasField('candidate_position')) fields.candidate_position = form.candidate_position.trim()
+    const params: Record<string, unknown> = {
+      resource: pending.args.resource,
+      fields,
+    }
     const target = selectedTargetId.value || asText(pending.args.resource_id)
     if (pending.tool === 'edit_resource' && target) params.resource_id = target
     return params
@@ -569,7 +572,7 @@ async function handleConfirm(): Promise<void> {
 
     <!-- 确定修改内容：字段 + 当前值 + 新值 -->
     <div v-else-if="isEditForm" class="agent-confirm__select">
-      <p class="agent-confirm__hint">目标：{{ pending?.target?.title || '—' }}</p>
+      <p class="agent-confirm__hint">目标：{{ pending?.selected_target?.title || '—' }}</p>
       <label class="agent-confirm__form-label">修改字段</label>
       <el-select v-model="editField" class="agent-confirm__full" filterable>
         <el-option

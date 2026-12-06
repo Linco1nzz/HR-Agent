@@ -3,7 +3,7 @@
 执行模型（ADR 0004 / 0007 / 0008 / 0009）：
 
 1. Planner 给出 intent + 步骤计划，立即落库并推送 ``task_started``；
-2. 步骤执行前先解析目标引用：写步骤通过 ``target.ref`` 引用更早的
+2. 步骤执行前先解析目标引用：写步骤通过 ``refs.target`` 引用更早的
    ``resolve_resource`` 步骤，绑定失败（多候选 / 无命中）时挂起等用户选择；
 3. 逐步执行：免确认工具直接执行（生成类同时推送 ``message`` 增量）；
 4. 需要确认的步骤（生成前参数表单 / 落库 / 编辑 / 删除）挂起任务、推送
@@ -68,8 +68,7 @@ def _step_payload(
     args: dict[str, Any],
     summary: str,
     *,
-    target: dict[str, Any] | None = None,
-    binds: dict[str, Any] | None = None,
+    refs: dict[str, Any] | None = None,
     diff: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """构造一个等待中的步骤快照。"""
@@ -81,11 +80,10 @@ def _step_payload(
         "status": AgentStepStatus.PENDING.value,
         "args": args,
         "summary": summary,
-        "target": target,
-        "binds": binds,
+        "refs": refs,
         "diff": diff,
-        "data": None,
-        "result_preview": None,
+        "result": None,
+        "preview": None,
         "content": None,
         "error": None,
         "editable": spec.editable,
@@ -94,13 +92,12 @@ def _step_payload(
 
 def _new_step(index: int, step: planner_types.PlannedStep) -> dict[str, Any]:
     """Planner 步骤 → 任务快照。"""
-    target = {"ref": step.target_ref} if step.target_ref is not None else None
-    binds = (
-        {arg: {"ref": ref.ref, "key": ref.key} for arg, ref in step.binds.items()}
-        if step.binds
+    refs = (
+        {name: {"step": ref.step, "field": ref.field} for name, ref in step.refs.items()}
+        if step.refs
         else None
     )
-    return _step_payload(index, step.tool, step.args, step.summary, target=target, binds=binds)
+    return _step_payload(index, step.tool, step.args, step.summary, refs=refs)
 
 
 async def _set_step(
@@ -196,7 +193,7 @@ async def _resume_agent(task_id: UUID, action: str, params: dict[str, Any] | Non
         pending = task.pending_confirm
         index = int(pending["step_index"])
         step = task.steps[index]
-        kind = str(pending.get("kind") or AgentPendingKind.CONFIRM.value)
+        kind = str(pending.get("type") or AgentPendingKind.CONFIRM.value)
 
         if action == AgentConfirmAction.CANCEL.value:
             await _set_step(
@@ -264,16 +261,16 @@ async def _resume_edit_form(
     }
     if field not in fields:
         raise AgentToolValidationError(
-            "请选择要修改的字段", details={"kind": AgentPendingKind.EDIT_FORM.value}
+            "请选择要修改的字段", details={"type": AgentPendingKind.EDIT_FORM.value}
         )
     if not value:
         raise AgentToolValidationError(
-            "请输入新的值", details={"kind": AgentPendingKind.EDIT_FORM.value}
+            "请输入新的值", details={"type": AgentPendingKind.EDIT_FORM.value}
         )
 
     label = str(fields[field].get("label") or field)
     text = instruction or f"把{label}改为{value}"
-    target = pending.get("target") or {}
+    target = pending.get("selected_target") or {}
     data = {
         "resource": pending.get("resource"),
         "id": target.get("id"),
@@ -291,9 +288,9 @@ async def _resume_edit_form(
         index,
         {
             "status": AgentStepStatus.COMPLETED.value,
-            "data": data,
+            "result": data,
             "content": preview,
-            "result_preview": preview,
+            "preview": preview,
             "decision": _decision(AgentDecisionAction.SUBMIT, preview),
             "error": None,
         },
@@ -312,7 +309,7 @@ async def _resume_select_target(
     raw_id = (params or {}).get("resource_id")
     if not raw_id:
         raise AgentToolValidationError(
-            "请选择目标资源", details={"kind": AgentPendingKind.SELECT_TARGET.value}
+            "请选择目标资源", details={"type": AgentPendingKind.SELECT_TARGET.value}
         )
     try:
         target_id = UUID(str(raw_id))
@@ -333,8 +330,8 @@ async def _resume_select_target(
         index,
         {
             "status": AgentStepStatus.COMPLETED.value,
-            "data": {"resource": resource, "candidates": [target], "bound": target},
-            "result_preview": content,
+            "result": {"resource": resource, "candidates": [target], "selected": target},
+            "preview": content,
             "content": content,
             "decision": _decision(AgentDecisionAction.SELECT, f"选择目标：{target['title']}"),
             "error": None,
@@ -354,7 +351,7 @@ async def _resume_retry_target(
     keyword = str((params or {}).get("keyword") or "").strip()
     if not keyword:
         raise AgentToolValidationError(
-            "请补充关键词", details={"kind": AgentPendingKind.RETRY_TARGET.value}
+            "请补充关键词", details={"type": AgentPendingKind.RETRY_TARGET.value}
         )
     step = task.steps[index]
     args = {**step.get("args", {}), "keyword": keyword}
@@ -384,11 +381,11 @@ def _can_defer_selection(task: AgentTask, index: int) -> bool:
         return False
     nxt = task.steps[next_index]
     spec = registry.get_tool(nxt["tool"])
-    target = nxt.get("target") or {}
+    target = (nxt.get("refs") or {}).get("target") or {}
     return bool(
         spec.require_confirm
         and nxt["tool"] in {registry.ToolName.EDIT_RESOURCE, registry.ToolName.DELETE_RESOURCE}
-        and target.get("ref") == index
+        and target.get("step") == index
     )
 
 
@@ -399,23 +396,16 @@ async def _advance(db: Any, task: AgentTask, index: int) -> None:
         step = task.steps[index]
         spec = registry.get_tool(step["tool"])
 
-        if step.get("binds"):
+        if step.get("refs"):
             try:
-                await _bind_values(db, task, index)
+                binding = await _bind_refs(db, task, index)
             except AppException as exc:
                 await _fail_step(db, task, index, exc.message)
                 return
-            step = task.steps[index]
-
-        if step.get("target"):
-            try:
-                bind = await _bind_target(db, task, index)
-            except AppException as exc:
-                await _fail_step(db, task, index, exc.message)
-                return
-            if bind == "defer":
-                source = task.steps[int(step["target"]["ref"])]
-                candidates = (source.get("data") or {}).get("candidates") or []
+            if binding == "defer":
+                target_ref = (step.get("refs") or {}).get("target") or {}
+                source = task.steps[int(target_ref["step"])]
+                candidates = (source.get("result") or {}).get("candidates") or []
                 await _suspend(
                     db,
                     task,
@@ -424,11 +414,11 @@ async def _advance(db: Any, task: AgentTask, index: int) -> None:
                     spec.name_cn,
                     spec.editable,
                     candidates=candidates,
-                    target_arg=spec.target_arg,
+                    target_field=spec.target_field,
                 )
                 return
+            step = task.steps[index]
 
-        step = task.steps[index]
         if spec.require_confirm:
             await _suspend(db, task, index, step, spec.name_cn, spec.editable)
             return
@@ -447,56 +437,42 @@ async def _advance(db: Any, task: AgentTask, index: int) -> None:
     await _finish(db, task, AgentTaskStatus.COMPLETED)
 
 
-async def _bind_values(db: Any, task: AgentTask, index: int) -> None:
-    """把收集步骤产出的值（如 instruction）绑定到当前步骤参数。"""
-    step = task.steps[index]
-    binds = step.get("binds") or {}
-    if not binds:
-        return
-    args = dict(step.get("args") or {})
-    for arg_name, value_ref in binds.items():
-        if not isinstance(value_ref, dict):
-            raise AgentToolValidationError("值引用格式不合法")
-        ref = value_ref.get("ref")
-        key = value_ref.get("key")
-        if not isinstance(ref, int) or not isinstance(key, str):
-            raise AgentToolValidationError("值引用格式不合法")
-        if ref < 0 or ref >= index:
-            raise AgentToolValidationError("值引用必须指向更早的步骤")
-        source = task.steps[ref]
-        if source.get("tool") != registry.ToolName.COLLECT_EDIT:
-            raise AgentToolValidationError("值引用必须指向收集步骤")
-        value = (source.get("data") or {}).get(key)
-        if not isinstance(value, str) or not value.strip():
-            raise AgentToolValidationError("修改内容尚未确定")
-        args[arg_name] = value
-    await _set_step(db, task, index, {"args": args})
+async def _bind_refs(db: Any, task: AgentTask, index: int) -> str:
+    """把引用步骤的结果绑定到当前步骤参数。
 
-
-async def _bind_target(db: Any, task: AgentTask, index: int) -> str:
-    """把上一步定位到的 ID 绑定到当前步骤参数。
-
-    返回 ``bound``（已绑定）或 ``defer``（多候选且步骤本身要确认，合并到确认卡片）。
+    返回 ``bound``（已绑定）或 ``defer``（目标多候选且步骤本身要确认，合并到确认卡片）。
     """
     step = task.steps[index]
-    target = step.get("target") or {}
-    ref = target.get("ref")
-    if not isinstance(ref, int) or ref < 0 or ref >= index:
-        raise AgentToolValidationError("目标引用不合法")
+    refs = step.get("refs") or {}
+    if not refs:
+        return "bound"
     spec = registry.get_tool(step["tool"])
-    if not spec.target_arg:
-        raise AgentToolValidationError(f"工具 {step['tool']} 不接受目标引用")
-
-    source = task.steps[ref]
-    data = source.get("data") or {}
-    bound = data.get("bound")
-    if not isinstance(bound, dict) or not bound.get("id"):
-        candidates = data.get("candidates") or []
-        if spec.require_confirm and candidates:
-            return "defer"
-        raise AgentToolValidationError("目标尚未定位")
-
-    args = {**step.get("args", {}), spec.target_arg: str(bound["id"])}
+    args = dict(step.get("args") or {})
+    for name, ref in refs.items():
+        if not isinstance(ref, dict):
+            raise AgentToolValidationError("引用格式不合法")
+        ref_step = ref.get("step")
+        field = ref.get("field")
+        if not isinstance(ref_step, int) or ref_step < 0 or ref_step >= index:
+            raise AgentToolValidationError("引用必须指向更早的步骤")
+        source_result = task.steps[ref_step].get("result") or {}
+        if name == "target":
+            if not spec.target_field:
+                raise AgentToolValidationError(f"工具 {step['tool']} 不接受目标引用")
+            selected = source_result.get("selected")
+            if not isinstance(selected, dict) or not selected.get("id"):
+                candidates = source_result.get("candidates") or []
+                if spec.require_confirm and candidates:
+                    return "defer"
+                raise AgentToolValidationError("目标尚未定位")
+            args[spec.target_field] = str(selected["id"])
+            continue
+        if not isinstance(field, str) or not field:
+            raise AgentToolValidationError(f"引用 {name} 缺少字段")
+        value = source_result.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise AgentToolValidationError(f"引用 {name} 的值尚未生成")
+        args[name] = value
     registry.validate_tool_args(step["tool"], args)
     await _set_step(db, task, index, {"args": args})
     return "bound"
@@ -544,7 +520,7 @@ async def _execute_step(db: Any, task: AgentTask, index: int) -> str:
         return "failed"
 
     if result.pending is not None:
-        kind = str(result.pending.get("kind") or "")
+        kind = str(result.pending.get("type") or "")
         if kind == "select_target" and _can_defer_selection(task, index):
             # 无改写的写操作：候选并入确认卡片，少一次等待（ADR 0009）
             content = result.content.strip()
@@ -554,9 +530,9 @@ async def _execute_step(db: Any, task: AgentTask, index: int) -> str:
                 index,
                 {
                     "status": AgentStepStatus.COMPLETED.value,
-                    "result_preview": (result.preview or content)[:_PREVIEW_CHARS],
+                    "preview": (result.preview or content)[:_PREVIEW_CHARS],
                     "content": content or None,
-                    "data": result.data or None,
+                    "result": result.result or None,
                     "error": None,
                 },
             )
@@ -572,9 +548,9 @@ async def _execute_step(db: Any, task: AgentTask, index: int) -> str:
         index,
         {
             "status": AgentStepStatus.COMPLETED.value,
-            "result_preview": preview,
+            "preview": preview,
             "content": content or None,
-            "data": result.data or None,
+            "result": result.result or None,
             "error": None,
         },
     )
@@ -604,7 +580,7 @@ async def _suspend(
     editable: bool,
     *,
     candidates: list[dict[str, Any]] | None = None,
-    target_arg: str | None = None,
+    target_field: str | None = None,
 ) -> None:
     """挂起任务等待用户确认：落库后推送事件并让 Worker 退出。"""
     await _set_step(
@@ -614,7 +590,7 @@ async def _suspend(
         {"status": AgentStepStatus.WAITING_CONFIRM.value},
     )
     pending = {
-        "kind": AgentPendingKind.CONFIRM.value,
+        "type": AgentPendingKind.CONFIRM.value,
         "step_index": index,
         "tool": step["tool"],
         "name": name_cn,
@@ -624,7 +600,7 @@ async def _suspend(
         "editable": editable,
         "resource": step.get("args", {}).get("resource"),
         "candidates": candidates or [],
-        "target_arg": target_arg,
+        "target_field": target_field,
         "diff": step.get("diff"),
     }
     await task_service.set_pending_confirm(db, task, pending)
@@ -651,11 +627,11 @@ async def _suspend_pending(
         index,
         {
             "status": AgentStepStatus.WAITING_CONFIRM.value,
-            "data": step.get("data"),
+            "result": step.get("result"),
         },
     )
     pending = {
-        "kind": str(pending_result.get("kind") or AgentPendingKind.SELECT_TARGET.value),
+        "type": str(pending_result.get("type") or AgentPendingKind.SELECT_TARGET.value),
         "step_index": index,
         "tool": spec.name,
         "name": spec.name_cn,
@@ -664,9 +640,9 @@ async def _suspend_pending(
         "editable": False,
         "resource": str(pending_result.get("resource") or ""),
         "candidates": pending_result.get("candidates") or [],
-        "target_arg": spec.target_arg,
+        "target_field": spec.target_field,
         "diff": None,
-        "target": pending_result.get("target"),
+        "selected_target": pending_result.get("target"),
         "fields": pending_result.get("fields") or [],
         "suggested_field": pending_result.get("suggested_field"),
     }

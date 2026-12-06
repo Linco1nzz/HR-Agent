@@ -70,7 +70,7 @@ const outputs = computed<AgentOutput[]>(() => {
   return raw.filter((item): item is AgentOutput => {
     if (!item || typeof item !== 'object') return false
     const value = item as Partial<AgentOutput>
-    return typeof value.kind === 'string' && typeof value.content === 'string'
+    return typeof value.resource === 'string' && typeof value.content === 'string'
   })
 })
 
@@ -93,7 +93,7 @@ const suggestions = computed<AgentSuggestion[]>(() => {
 })
 
 const suggestionLabel = computed(() =>
-  suggestions.value.some((item) => item.kind === 'next_action') ? '下一步' : '建议',
+  suggestions.value.some((item) => item.type === 'next_action') ? '下一步' : '建议',
 )
 
 const metaParts = computed(() => {
@@ -147,7 +147,7 @@ function formatScore(score: number): string {
       <div v-if="isAssistant && outputs.length" class="chat-msg__outputs">
         <AgentOutputCard
           v-for="(output, index) in outputs"
-          :key="`${output.kind}-${index}`"
+          :key="`${output.resource}-${index}`"
           :output="output"
         />
       </div>

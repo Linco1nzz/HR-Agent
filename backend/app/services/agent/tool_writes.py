@@ -53,17 +53,17 @@ async def save_resource(
     assert isinstance(params, registry.SaveResourceParams)
     label = RESOURCE_LABELS[params.resource]
     if params.resource == "jd":
-        jd_payload = _validate_data(JobDescriptionCreate, params.data, label)
+        jd_payload = _validate_data(JobDescriptionCreate, params.fields, label)
         jd = await jd_service.create_jd(db, jd_payload, user_id=user_id)
         resource_id, title = jd.id, jd.title
     elif params.resource == "scoring_criteria":
-        criteria_payload = _validate_data(ScoringCriteriaCreate, params.data, label)
+        criteria_payload = _validate_data(ScoringCriteriaCreate, params.fields, label)
         criteria = await scoring_criteria_service.create_scoring_criteria(
             db, criteria_payload, user_id=user_id
         )
         resource_id, title = criteria.id, criteria.title
     else:
-        plan_payload = _validate_data(InterviewPlanCreate, params.data, label)
+        plan_payload = _validate_data(InterviewPlanCreate, params.fields, label)
         plan = await interview_plan_service.create_interview_plan(db, plan_payload, user_id=user_id)
         resource_id, title = plan.id, plan.candidate_name
 
@@ -71,7 +71,7 @@ async def save_resource(
     return ToolResult(
         content=summary,
         preview=summary,
-        data={"resource": params.resource, "id": str(resource_id), "title": title},
+        result={"resource": params.resource, "id": str(resource_id), "title": title},
         persisted=True,
     )
 
@@ -90,17 +90,17 @@ async def edit_resource(
     label = RESOURCE_LABELS[params.resource]
     resource_id = require_id(params.resource_id, label)
     if params.resource == "jd":
-        jd_update = _validate_data(JobDescriptionUpdate, params.data, label)
+        jd_update = _validate_data(JobDescriptionUpdate, params.fields, label)
         jd = await jd_service.update_jd(db, resource_id, jd_update, user_id=user_id)
         title = jd.title
     elif params.resource == "scoring_criteria":
-        criteria_update = _validate_data(ScoringCriteriaUpdate, params.data, label)
+        criteria_update = _validate_data(ScoringCriteriaUpdate, params.fields, label)
         criteria = await scoring_criteria_service.update_scoring_criteria(
             db, resource_id, criteria_update, user_id=user_id
         )
         title = criteria.title
     else:
-        plan_update = _validate_data(InterviewPlanUpdate, params.data, label)
+        plan_update = _validate_data(InterviewPlanUpdate, params.fields, label)
         plan = await interview_plan_service.update_interview_plan(
             db, resource_id, plan_update, user_id=user_id
         )
@@ -110,7 +110,7 @@ async def edit_resource(
     return ToolResult(
         content=summary,
         preview=summary,
-        data={"resource": params.resource, "id": str(resource_id), "title": title},
+        result={"resource": params.resource, "id": str(resource_id), "title": title},
         persisted=True,
     )
 
@@ -138,6 +138,6 @@ async def delete_resource(
     return ToolResult(
         content=summary,
         preview=summary,
-        data={"resource": params.resource, "id": str(resource_id)},
+        result={"resource": params.resource, "id": str(resource_id)},
         persisted=True,
     )

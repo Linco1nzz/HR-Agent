@@ -21,7 +21,7 @@ from app.services.agent.planner_rules import (
     guided_edit_result,
     plan_with_rules,
 )
-from app.services.agent.planner_types import PlannedStep, PlanResult, ValueRef
+from app.services.agent.planner_types import PlannedStep, PlanResult, StepRef
 
 logger = get_logger(__name__)
 
@@ -50,57 +50,48 @@ def _validate_model_output(data: dict[str, Any], message: str) -> tuple[str, lis
             raise ValueError("步骤缺少 tool / args")
         spec = registry.get_tool(tool)
 
-        target_ref: int | None = None
-        target = raw.get("target")
-        if target is not None:
-            if not isinstance(target, dict):
-                raise ValueError("target 必须是对象")
-            ref = target.get("ref")
-            if not isinstance(ref, int) or ref < 0 or ref >= index:
-                raise ValueError("target.ref 必须指向更早的步骤")
-            if not spec.target_arg:
-                raise ValueError(f"工具 {tool} 不接受目标引用")
-            if spec.target_arg in args:
-                raise ValueError(f"工具 {tool} 的 {spec.target_arg} 与 target 不能同时指定")
-            source = steps[ref]
-            if source.tool != registry.ToolName.RESOLVE_RESOURCE:
-                raise ValueError("target.ref 必须指向 resolve_resource 步骤")
-            if spec.target_resource and source.args.get("resource") != spec.target_resource:
-                raise ValueError(f"工具 {tool} 的目标资源类型不匹配")
-            target_ref = ref
-        elif spec.target_arg and spec.target_arg not in args:
-            # 需要目标的工具要么显式给 ID，要么用 target.ref 延迟绑定
+        refs: dict[str, StepRef] = {}
+        raw_refs = raw.get("refs") or {}
+        if not isinstance(raw_refs, dict):
+            raise ValueError("refs 必须是对象")
+        for name, raw_ref in raw_refs.items():
+            if not isinstance(name, str) or not isinstance(raw_ref, dict):
+                raise ValueError("refs 格式不合法")
+            ref_step = raw_ref.get("step")
+            ref_field = raw_ref.get("field")
+            if not isinstance(ref_step, int) or ref_step < 0 or ref_step >= index:
+                raise ValueError("refs 的 step 必须指向更早的步骤")
+            if ref_field is not None and not isinstance(ref_field, str):
+                raise ValueError("refs 的 field 必须是字符串")
+            source = steps[ref_step]
+            if name == "target":
+                if not spec.target_field:
+                    raise ValueError(f"工具 {tool} 不接受目标引用")
+                if spec.target_field in args:
+                    raise ValueError(
+                        f"工具 {tool} 的 {spec.target_field} 与 refs.target 不能同时指定"
+                    )
+                if source.tool != registry.ToolName.RESOLVE_RESOURCE:
+                    raise ValueError("refs.target 必须指向 resolve_resource 步骤")
+                if spec.target_type and source.args.get("resource") != spec.target_type:
+                    raise ValueError(f"工具 {tool} 的目标资源类型不匹配")
+            else:
+                if not ref_field:
+                    raise ValueError(f"refs.{name} 必须指定 field")
+                if name in args:
+                    raise ValueError(f"参数 {name} 与 refs 不能同时指定")
+                if name not in spec.params_model.model_fields:
+                    raise ValueError(f"工具 {tool} 没有参数 {name}")
+            refs[name] = StepRef(step=ref_step, field=ref_field)
+        if spec.target_field and "target" not in refs and spec.target_field not in args:
+            # 需要目标的工具要么显式给 ID，要么用 refs.target 延迟绑定
             raise ValueError(f"工具 {tool} 缺少目标")
-
-        binds: dict[str, ValueRef] = {}
-        bind_raw = raw.get("bind")
-        if bind_raw is not None:
-            if not isinstance(bind_raw, dict):
-                raise ValueError("bind 必须是对象")
-            for arg_name, value_ref in bind_raw.items():
-                if not isinstance(arg_name, str) or not isinstance(value_ref, dict):
-                    raise ValueError("bind 格式不合法")
-                bind_ref = value_ref.get("ref")
-                bind_key = value_ref.get("key")
-                if not isinstance(bind_ref, int) or bind_ref < 0 or bind_ref >= index:
-                    raise ValueError("bind.ref 必须指向更早的步骤")
-                if not isinstance(bind_key, str) or bind_key not in {
-                    "instruction",
-                    "field",
-                    "value",
-                }:
-                    raise ValueError(f"bind.key 不支持：{bind_key}")
-                if steps[bind_ref].tool != registry.ToolName.COLLECT_EDIT:
-                    raise ValueError("bind.ref 必须指向 collect_edit 步骤")
-                if arg_name in args:
-                    raise ValueError(f"参数 {arg_name} 与 bind 不能同时指定")
-                binds[arg_name] = ValueRef(ref=bind_ref, key=bind_key)
         if (
             tool == registry.ToolName.REWRITE_RESOURCE
             and "instruction" not in args
-            and "instruction" not in binds
+            and "instruction" not in refs
         ):
-            raise ValueError("rewrite_resource 缺少 instruction（或 bind）")
+            raise ValueError("rewrite_resource 缺少 instruction（或 refs.instruction）")
 
         registry.validate_tool_args(tool, args)
         summary = raw.get("summary")
@@ -109,8 +100,7 @@ def _validate_model_output(data: dict[str, Any], message: str) -> tuple[str, lis
                 tool=tool,
                 args=args,
                 summary=summary.strip()[:200] if isinstance(summary, str) else "",
-                target_ref=target_ref,
-                binds=binds,
+                refs=refs,
             )
         )
 
@@ -121,8 +111,8 @@ def _validate_model_output(data: dict[str, Any], message: str) -> tuple[str, lis
         following = steps[step_index + 1] if step_index + 1 < len(steps) else None
         if following is None or following.tool != registry.ToolName.REWRITE_RESOURCE:
             raise ValueError("collect_edit 后必须接 rewrite_resource")
-        if "instruction" not in following.binds:
-            raise ValueError("collect_edit 后的 rewrite_resource 必须绑定 instruction")
+        if "instruction" not in following.refs:
+            raise ValueError("collect_edit 后的 rewrite_resource 必须引用 instruction")
 
     # 不变量：写意图必须落到写步骤；出现写步骤必须是写意图。
     # steps 为空且带 reply 是「向用户澄清」的合法输出，不应被写守卫拦掉。

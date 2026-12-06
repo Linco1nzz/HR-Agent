@@ -120,10 +120,10 @@ def make_step(
     status: str = AgentStepStatus.PENDING.value,
     args: dict[str, Any] | None = None,
     content: str | None = None,
-    target: dict[str, Any] | None = None,
-    data: dict[str, Any] | None = None,
+    refs: dict[str, Any] | None = None,
+    result: dict[str, Any] | None = None,
     diff: list[dict[str, Any]] | None = None,
-    binds: dict[str, Any] | None = None,
+    preview: str | None = None,
     editable: bool = True,
 ) -> dict[str, Any]:
     """构造步骤快照。"""
@@ -134,11 +134,10 @@ def make_step(
         "status": status,
         "args": args or {},
         "summary": "",
-        "target": target,
-        "binds": binds,
+        "refs": refs,
         "diff": diff,
-        "data": data,
-        "result_preview": None,
+        "result": result,
+        "preview": preview,
         "content": content,
         "error": None,
         "editable": editable,
@@ -186,7 +185,7 @@ async def test_generation_appends_save_confirmation(
                 "tool": "save_resource",
                 "args": {
                     "resource": "scoring_criteria",
-                    "data": {"title": "产品经理评分标准", "content": "评分标准正文"},
+                    "fields": {"title": "产品经理评分标准", "content": "评分标准正文"},
                 },
                 "summary": "即将保存评分标准",
             },
@@ -259,10 +258,10 @@ async def test_resolve_unique_binds_next_edit(
             return tools.ToolResult(
                 content="已定位JD：算法工程师",
                 preview="已定位JD：算法工程师",
-                data={
+                result={
                     "resource": "jd",
                     "candidates": [{"id": jd_id, "title": "算法工程师"}],
-                    "bound": {"id": jd_id, "title": "算法工程师"},
+                    "selected": {"id": jd_id, "title": "算法工程师"},
                 },
             )
         return tools.ToolResult(content="已更新", preview="已更新")
@@ -274,8 +273,8 @@ async def test_resolve_unique_binds_next_edit(
             make_step(
                 1,
                 "edit_resource",
-                args={"resource": "jd", "data": {"location": "深圳"}},
-                target={"ref": 0},
+                args={"resource": "jd", "fields": {"location": "深圳"}},
+                refs={"target": {"step": 0}},
             ),
         ]
     )
@@ -305,9 +304,9 @@ async def test_resolve_ambiguous_defers_target_to_confirm_card(
         return tools.ToolResult(
             content="找到 2 个 JD",
             preview="找到 2 个 JD",
-            data={"resource": "jd", "candidates": candidates, "bound": None},
+            result={"resource": "jd", "candidates": candidates, "selected": None},
             pending={
-                "kind": "select_target",
+                "type": "select_target",
                 "resource": "jd",
                 "summary": "请选择要操作的 JD",
                 "candidates": candidates,
@@ -322,7 +321,7 @@ async def test_resolve_ambiguous_defers_target_to_confirm_card(
                 1,
                 "delete_resource",
                 args={"resource": "jd"},
-                target={"ref": 0},
+                refs={"target": {"step": 0}},
                 editable=False,
             ),
         ]
@@ -334,9 +333,9 @@ async def test_resolve_ambiguous_defers_target_to_confirm_card(
     assert task.steps[0]["status"] == AgentStepStatus.COMPLETED.value
     assert task.status == AgentTaskStatus.WAITING_CONFIRM.value
     assert task.pending_confirm is not None
-    assert task.pending_confirm["kind"] == "confirm"
+    assert task.pending_confirm["type"] == "confirm"
     assert len(task.pending_confirm["candidates"]) == 2
-    assert task.pending_confirm["target_arg"] == "resource_id"
+    assert task.pending_confirm["target_field"] == "resource_id"
     assert "resource_id" not in task.steps[1]["args"]
 
 
@@ -354,9 +353,9 @@ async def test_resolve_ambiguous_rewrite_keeps_selection_gate(
         return tools.ToolResult(
             content="找到 2 个 JD",
             preview="找到 2 个 JD",
-            data={"resource": "jd", "candidates": candidates, "bound": None},
+            result={"resource": "jd", "candidates": candidates, "selected": None},
             pending={
-                "kind": "select_target",
+                "type": "select_target",
                 "resource": "jd",
                 "summary": "请选择要操作的 JD",
                 "candidates": candidates,
@@ -371,7 +370,7 @@ async def test_resolve_ambiguous_rewrite_keeps_selection_gate(
                 1,
                 "rewrite_resource",
                 args={"resource": "jd", "instruction": "把 base 地改为深圳"},
-                target={"ref": 0},
+                refs={"target": {"step": 0}},
             ),
         ]
     )
@@ -381,7 +380,7 @@ async def test_resolve_ambiguous_rewrite_keeps_selection_gate(
 
     assert task.status == AgentTaskStatus.WAITING_CONFIRM.value
     assert task.pending_confirm is not None
-    assert task.pending_confirm["kind"] == "select_target"
+    assert task.pending_confirm["type"] == "select_target"
 
 
 async def test_edit_form_resume_feeds_rewrite(
@@ -404,25 +403,27 @@ async def test_edit_form_resume_feeds_rewrite(
                 0,
                 "resolve_resource",
                 status="completed",
-                data={"resource": "jd", "bound": {"id": jd_id, "title": "算法工程师"}},
+                result={"resource": "jd", "selected": {"id": jd_id, "title": "算法工程师"}},
             ),
             make_step(
                 1,
                 "collect_edit",
                 status="waiting_confirm",
                 args={"resource": "jd", "field": "salary_range"},
-                target={"ref": 0},
+                refs={"target": {"step": 0}},
             ),
             make_step(
                 2,
                 "rewrite_resource",
                 args={"resource": "jd"},
-                target={"ref": 0},
-                binds={"instruction": {"ref": 1, "key": "instruction"}},
+                refs={
+                    "target": {"step": 0},
+                    "instruction": {"step": 1, "field": "instruction"},
+                },
             ),
         ],
         pending_confirm={
-            "kind": "edit_form",
+            "type": "edit_form",
             "step_index": 1,
             "tool": "collect_edit",
             "name": "确定修改内容",
@@ -431,9 +432,9 @@ async def test_edit_form_resume_feeds_rewrite(
             "editable": False,
             "resource": "jd",
             "candidates": [],
-            "target_arg": "resource_id",
+            "target_field": "resource_id",
             "diff": None,
-            "target": {"id": jd_id, "title": "算法工程师"},
+            "selected_target": {"id": jd_id, "title": "算法工程师"},
             "fields": [
                 {"key": "salary_range", "label": "薪资范围", "value": "10-20K"},
                 {"key": "location", "label": "工作地点", "value": "长沙"},
@@ -451,7 +452,7 @@ async def test_edit_form_resume_feeds_rewrite(
     )
 
     assert task.steps[1]["status"] == AgentStepStatus.COMPLETED.value
-    assert task.steps[1]["data"]["instruction"] == "把薪资范围改为20-30K"
+    assert task.steps[1]["result"]["instruction"] == "把薪资范围改为20-30K"
     assert calls and calls[0][0] == "rewrite_resource"
     assert calls[0][1]["instruction"] == "把薪资范围改为20-30K"
     assert calls[0][1]["resource_id"] == jd_id
@@ -476,12 +477,12 @@ async def test_resume_select_target_binds_id(
             make_step(
                 1,
                 "edit_resource",
-                args={"resource": "jd", "data": {"location": "深圳"}},
-                target={"ref": 0},
+                args={"resource": "jd", "fields": {"location": "深圳"}},
+                refs={"target": {"step": 0}},
             ),
         ],
         pending_confirm={
-            "kind": "select_target",
+            "type": "select_target",
             "step_index": 0,
             "tool": "resolve_resource",
             "name": "定位资源",
@@ -490,7 +491,7 @@ async def test_resume_select_target_binds_id(
             "editable": False,
             "resource": "jd",
             "candidates": [{"id": str(jd_id), "title": "算法工程师"}],
-            "target_arg": None,
+            "target_field": None,
             "diff": None,
         },
     )
@@ -501,7 +502,7 @@ async def test_resume_select_target_binds_id(
     await worker._resume_agent(task.id, "confirm", {"resource_id": str(jd_id)})
 
     assert task.steps[0]["status"] == AgentStepStatus.COMPLETED.value
-    assert task.steps[0]["data"]["bound"]["id"] == str(jd_id)
+    assert task.steps[0]["result"]["selected"]["id"] == str(jd_id)
     assert task.steps[1]["args"]["resource_id"] == str(jd_id)
     assert task.pending_confirm is not None
     assert task.pending_confirm["tool"] == "edit_resource"
@@ -519,10 +520,10 @@ async def test_resume_retry_target_reruns_resolve(
         return tools.ToolResult(
             content="已定位JD：算法工程师",
             preview="已定位JD：算法工程师",
-            data={
+            result={
                 "resource": "jd",
                 "candidates": [{"id": jd_id, "title": "算法工程师"}],
-                "bound": {"id": jd_id, "title": "算法工程师"},
+                "selected": {"id": jd_id, "title": "算法工程师"},
             },
         )
 
@@ -531,7 +532,7 @@ async def test_resume_retry_target_reruns_resolve(
         status=AgentTaskStatus.WAITING_CONFIRM.value,
         steps=[make_step(0, "resolve_resource", status="waiting_confirm", args={"resource": "jd"})],
         pending_confirm={
-            "kind": "retry_target",
+            "type": "retry_target",
             "step_index": 0,
             "tool": "resolve_resource",
             "name": "定位资源",
@@ -540,7 +541,7 @@ async def test_resume_retry_target_reruns_resolve(
             "editable": False,
             "resource": "jd",
             "candidates": [],
-            "target_arg": None,
+            "target_field": None,
             "diff": None,
         },
     )
@@ -566,23 +567,23 @@ async def test_rewrite_appends_diff_confirm_and_resumes(
             return tools.ToolResult(
                 content="已定位JD：算法工程师",
                 preview="已定位JD：算法工程师",
-                data={
+                result={
                     "resource": "jd",
                     "candidates": [{"id": jd_id, "title": "算法工程师"}],
-                    "bound": {"id": jd_id, "title": "算法工程师"},
+                    "selected": {"id": jd_id, "title": "算法工程师"},
                 },
             )
         if name == "rewrite_resource":
             return tools.ToolResult(
                 content="工作地点：深圳\n职位描述正文",
                 preview="工作地点：深圳",
-                data={"resource": "jd", "id": jd_id, "title": "算法工程师"},
+                result={"resource": "jd", "id": jd_id, "title": "算法工程师"},
                 next_step={
                     "tool": "edit_resource",
                     "args": {
                         "resource": "jd",
                         "resource_id": jd_id,
-                        "data": {"location": "深圳", "content": "工作地点：深圳\n职位描述正文"},
+                        "fields": {"location": "深圳", "content": "工作地点：深圳\n职位描述正文"},
                     },
                     "summary": "即将保存JD修改：算法工程师",
                     "diff": [{"field": "location", "before": "长沙", "after": "深圳"}],
@@ -591,7 +592,7 @@ async def test_rewrite_appends_diff_confirm_and_resumes(
         return tools.ToolResult(
             content="已更新JD：算法工程师",
             preview="已更新JD：算法工程师",
-            data={"resource": "jd", "id": jd_id, "title": "算法工程师"},
+            result={"resource": "jd", "id": jd_id, "title": "算法工程师"},
         )
 
     monkeypatch.setattr(tools, "execute_tool", fake_execute)
@@ -602,7 +603,7 @@ async def test_rewrite_appends_diff_confirm_and_resumes(
                 1,
                 "rewrite_resource",
                 args={"resource": "jd", "instruction": "把 base 地改为深圳"},
-                target={"ref": 0},
+                refs={"target": {"step": 0}},
             ),
         ]
     )
@@ -624,7 +625,7 @@ async def test_rewrite_appends_diff_confirm_and_resumes(
         {
             "resource": "jd",
             "resource_id": jd_id,
-            "data": {"location": "深圳", "content": "工作地点：深圳\n职位描述正文"},
+            "fields": {"location": "深圳", "content": "工作地点：深圳\n职位描述正文"},
         },
     )
 
@@ -681,7 +682,7 @@ async def test_assistant_message_persists_next_suggestion(
     task.steps[1] = {
         **task.steps[1],
         "status": AgentStepStatus.COMPLETED.value,
-        "result_preview": "已保存 JD",
+        "preview": "已保存 JD",
     }
     db = FakeSession(task)
 
@@ -706,7 +707,7 @@ def _pending_save_task() -> AgentTask:
                 1,
                 "save_resource",
                 status="waiting_confirm",
-                args={"resource": "jd", "data": {"title": "产品经理", "content": "JD 正文"}},
+                args={"resource": "jd", "fields": {"title": "产品经理", "content": "JD 正文"}},
             ),
         ],
         pending_confirm={
@@ -714,7 +715,7 @@ def _pending_save_task() -> AgentTask:
             "tool": "save_resource",
             "name": "保存资源",
             "summary": "即将保存 JD",
-            "args": {"resource": "jd", "data": {"title": "产品经理", "content": "JD 正文"}},
+            "args": {"resource": "jd", "fields": {"title": "产品经理", "content": "JD 正文"}},
             "editable": True,
         },
     )
@@ -793,7 +794,7 @@ def test_task_snapshot_matches_read_contract() -> None:
 def test_assistant_content_only_contains_output() -> None:
     """助手汇总只保留产出正文，不拼步骤摘要。"""
     task = _pending_save_task()
-    task.steps[1] = {**task.steps[1], "status": "completed", "result_preview": "已保存 JD"}
+    task.steps[1] = {**task.steps[1], "status": "completed", "preview": "已保存 JD"}
 
     content = worker_messages.assistant_content(task, AgentTaskStatus.COMPLETED, None)
 
@@ -801,7 +802,7 @@ def test_assistant_content_only_contains_output() -> None:
     assert "已保存 JD" not in content
     outputs = worker_messages.collect_outputs(task, AgentTaskStatus.COMPLETED)
     assert len(outputs) == 1
-    assert outputs[0]["kind"] == "jd"
+    assert outputs[0]["resource"] == "jd"
     assert outputs[0]["content"] == "JD 正文"
     assert outputs[0]["title"] == "产品经理"
 
@@ -817,7 +818,7 @@ def test_collect_outputs_prefers_final_content() -> None:
                 status="completed",
                 args={"resource": "jd"},
                 content="旧正文",
-                data={"title": "Java 后端工程师"},
+                result={"title": "Java 后端工程师"},
             ),
             make_step(
                 1,
@@ -826,9 +827,9 @@ def test_collect_outputs_prefers_final_content() -> None:
                 args={
                     "resource": "jd",
                     "resource_id": "jd-1",
-                    "data": {"content": "新正文"},
+                    "fields": {"content": "新正文"},
                 },
-                data={"resource": "jd", "id": "jd-1", "title": "Java 后端工程师"},
+                result={"resource": "jd", "id": "jd-1", "title": "Java 后端工程师"},
             ),
         ],
     )
@@ -850,8 +851,8 @@ def test_collect_outputs_multiple_kinds() -> None:
                 1,
                 "save_resource",
                 status="completed",
-                args={"resource": "jd", "data": {"title": "Java", "content": "JD 正文"}},
-                data={"resource": "jd", "id": "jd-1", "title": "Java"},
+                args={"resource": "jd", "fields": {"title": "Java", "content": "JD 正文"}},
+                result={"resource": "jd", "id": "jd-1", "title": "Java"},
             ),
             make_step(2, "generate_criteria", status="completed", content="评分标准正文"),
             make_step(
@@ -860,16 +861,16 @@ def test_collect_outputs_multiple_kinds() -> None:
                 status="completed",
                 args={
                     "resource": "scoring_criteria",
-                    "data": {"title": "Java 评分标准", "content": "评分标准正文"},
+                    "fields": {"title": "Java 评分标准", "content": "评分标准正文"},
                 },
-                data={"resource": "scoring_criteria", "id": "sc-1", "title": "Java 评分标准"},
+                result={"resource": "scoring_criteria", "id": "sc-1", "title": "Java 评分标准"},
             ),
         ],
     )
 
     outputs = worker_messages.collect_outputs(task, AgentTaskStatus.COMPLETED)
 
-    assert [item["kind"] for item in outputs] == ["jd", "scoring_criteria"]
+    assert [item["resource"] for item in outputs] == ["jd", "scoring_criteria"]
     assert outputs[1]["content"] == "评分标准正文"
 
 

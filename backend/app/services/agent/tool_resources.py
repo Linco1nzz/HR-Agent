@@ -101,7 +101,7 @@ async def query_resource(
     return ToolResult(
         content=content,
         preview=content.splitlines()[0][:200],
-        data={"resource": params.resource, "items": items, "total": total},
+        result={"resource": params.resource, "items": items, "total": total},
     )
 
 
@@ -158,7 +158,7 @@ async def resolve_resource(
         return ToolResult(
             content=content,
             preview=content,
-            data={"resource": params.resource, "candidates": refs, "bound": target},
+            result={"resource": params.resource, "candidates": refs, "selected": target},
         )
 
     if not candidates:
@@ -166,9 +166,9 @@ async def resolve_resource(
         return ToolResult(
             content=content,
             preview=content,
-            data={"resource": params.resource, "candidates": [], "bound": None},
+            result={"resource": params.resource, "candidates": [], "selected": None},
             pending={
-                "kind": AgentPendingKind.RETRY_TARGET.value,
+                "type": AgentPendingKind.RETRY_TARGET.value,
                 "resource": params.resource,
                 "summary": f"没有找到匹配的{adapter.label}，请补充关键词后重试",
             },
@@ -180,9 +180,9 @@ async def resolve_resource(
     return ToolResult(
         content=content,
         preview=lines[0],
-        data={"resource": params.resource, "candidates": refs, "bound": None},
+        result={"resource": params.resource, "candidates": refs, "selected": None},
         pending={
-            "kind": AgentPendingKind.SELECT_TARGET.value,
+            "type": AgentPendingKind.SELECT_TARGET.value,
             "resource": params.resource,
             "summary": f"请选择要操作的{adapter.label}",
             "candidates": refs,
@@ -235,11 +235,11 @@ async def collect_edit(
     return ToolResult(
         content=content,
         preview=content,
-        data={"resource": params.resource, "id": target["id"], "title": target["title"]},
+        result={"resource": params.resource, "id": target["id"], "title": target["title"]},
         pending={
-            "kind": AgentPendingKind.EDIT_FORM.value,
+            "type": AgentPendingKind.EDIT_FORM.value,
             "resource": params.resource,
-            "target": target,
+            "selected_target": target,
             "fields": options,
             "suggested_field": suggested,
             "summary": content,
@@ -323,7 +323,7 @@ async def rewrite_resource(
     return ToolResult(
         content=updates.get("content") or f"已改写{adapter.label}：{title}",
         preview=preview,
-        data={
+        result={
             "resource": params.resource,
             "id": str(resource_id),
             "title": title,
@@ -334,7 +334,7 @@ async def rewrite_resource(
             "args": {
                 "resource": params.resource,
                 "resource_id": str(resource_id),
-                "data": updates,
+                "fields": updates,
             },
             "summary": f"即将保存{adapter.label}修改：{title}",
             "diff": diff,

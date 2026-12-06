@@ -19,7 +19,7 @@ const LABELS: Record<string, string> = {
 const expanded = ref(false)
 const isLong = computed(() => props.output.content.length > COLLAPSE_THRESHOLD)
 const collapsed = computed(() => isLong.value && !expanded.value)
-const label = computed(() => LABELS[props.output.kind] ?? '产出')
+const label = computed(() => LABELS[props.output.resource] ?? '产出')
 
 async function handleCopy(): Promise<void> {
   try {

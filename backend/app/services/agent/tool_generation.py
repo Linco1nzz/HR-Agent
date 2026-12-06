@@ -125,10 +125,10 @@ async def generate_jd(
     return ToolResult(
         content=content,
         preview=preview,
-        data={"title": params.title, "content_chars": len(content)},
+        result={"title": params.title, "content_chars": len(content)},
         next_step={
             "tool": registry.ToolName.SAVE_RESOURCE.value,
-            "args": {"resource": "jd", "data": save_data},
+            "args": {"resource": "jd", "fields": save_data},
             "summary": f"即将保存 JD：{params.title}",
         },
     )
@@ -170,10 +170,10 @@ async def generate_criteria(
     return ToolResult(
         content=content,
         preview=preview,
-        data={"title": save_data["title"], "content_chars": len(content)},
+        result={"title": save_data["title"], "content_chars": len(content)},
         next_step={
             "tool": registry.ToolName.SAVE_RESOURCE.value,
-            "args": {"resource": "scoring_criteria", "data": save_data},
+            "args": {"resource": "scoring_criteria", "fields": save_data},
             "summary": f"即将保存评分标准：{save_data['title']}",
         },
     )
@@ -211,14 +211,14 @@ async def generate_interview(
     return ToolResult(
         content=content,
         preview=preview,
-        data={
+        result={
             "candidate_name": save_data["candidate_name"],
             "candidate_position": save_data["candidate_position"],
             "content_chars": len(content),
         },
         next_step={
             "tool": registry.ToolName.SAVE_RESOURCE.value,
-            "args": {"resource": "interview_plan", "data": save_data},
+            "args": {"resource": "interview_plan", "fields": save_data},
             "summary": f"即将保存面试方案：{save_data['candidate_name']}",
         },
     )
@@ -266,7 +266,7 @@ async def score_resume(
     return ToolResult(
         content=summary,
         preview=summary,
-        data={
+        result={
             "resume_evaluation_id": str(record.id),
             "candidate_name": record.candidate_name,
             "total_score": record.total_score,

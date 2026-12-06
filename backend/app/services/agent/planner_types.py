@@ -7,11 +7,12 @@ from typing import Any
 
 
 @dataclass(slots=True)
-class ValueRef:
-    """步骤值引用：从更早的收集步骤取一个键。"""
+class StepRef:
+    """对更早步骤产出的引用。"""
 
-    ref: int
-    key: str
+    step: int
+    #: 目标资源引用不需要字段；普通参数需要指定取哪个字段
+    field: str | None = None
 
 
 @dataclass(slots=True)
@@ -21,10 +22,8 @@ class PlannedStep:
     tool: str
     args: dict[str, Any] = field(default_factory=dict)
     summary: str = ""
-    #: 目标引用：指向更早的 resolve_resource 步骤
-    target_ref: int | None = None
-    #: 值引用：参数名 → 更早的 collect_edit 步骤输出
-    binds: dict[str, ValueRef] = field(default_factory=dict)
+    #: 参数名 → 引用；保留键 target 表示目标资源
+    refs: dict[str, StepRef] = field(default_factory=dict)
 
 
 @dataclass(slots=True)

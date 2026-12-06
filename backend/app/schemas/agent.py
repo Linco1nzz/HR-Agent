@@ -69,10 +69,11 @@ TERMINAL_TASK_STATUSES: frozenset[AgentTaskStatus] = frozenset(
 )
 
 
-class AgentStepTarget(BaseModel):
-    """目标引用：指向更早的定位步骤。"""
+class AgentStepRef(BaseModel):
+    """对更早步骤产出的引用。"""
 
-    ref: int = Field(description="被引用的 resolve 步骤下标")
+    step: int = Field(description="被引用的步骤下标")
+    field: str | None = Field(default=None, description="取该步骤结果的哪个字段")
 
 
 class AgentFieldDiff(BaseModel):
@@ -107,9 +108,9 @@ class AgentStepRead(BaseModel):
     status: AgentStepStatus = Field(description="步骤状态")
     args: dict[str, Any] = Field(default_factory=dict, description="工具参数")
     summary: str = Field(default="", description="步骤摘要")
-    target: AgentStepTarget | None = Field(default=None, description="目标引用")
+    refs: dict[str, AgentStepRef] | None = Field(default=None, description="步骤引用")
     diff: list[AgentFieldDiff] | None = Field(default=None, description="改写变更")
-    result_preview: str | None = Field(default=None, description="结果摘要（列表展示用）")
+    preview: str | None = Field(default=None, description="结果摘要（列表展示用）")
     content: str | None = Field(default=None, description="生成类步骤的完整结果")
     error: str | None = Field(default=None, description="步骤失败原因")
     editable: bool = Field(default=False, description="确认时是否允许修改参数")
@@ -124,15 +125,15 @@ class AgentConfirmRead(BaseModel):
     summary: str = Field(description="确认摘要")
     args: dict[str, Any] = Field(default_factory=dict, description="当前参数")
     editable: bool = Field(default=False, description="是否允许修改参数后确认")
-    kind: AgentPendingKind = Field(
+    type: AgentPendingKind = Field(
         default=AgentPendingKind.CONFIRM,
         description="挂起类型：确认 / 选目标 / 补关键词 / 填修改内容",
     )
     resource: str | None = Field(default=None, description="目标资源类型")
     candidates: list[AgentCandidate] = Field(default_factory=list, description="候选资源")
-    target_arg: str | None = Field(default=None, description="目标参数名（合并参数时使用）")
+    target_field: str | None = Field(default=None, description="目标参数名（合并参数时使用）")
     diff: list[AgentFieldDiff] | None = Field(default=None, description="改写变更")
-    target: AgentCandidate | None = Field(default=None, description="已定位的目标")
+    selected_target: AgentCandidate | None = Field(default=None, description="已定位的目标")
     fields: list[AgentEditField] = Field(default_factory=list, description="可编辑字段")
     suggested_field: str | None = Field(default=None, description="建议修改的字段")
 

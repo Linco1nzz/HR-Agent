@@ -150,11 +150,11 @@ def reload_workflow() -> WorkflowConfig:
 
 
 def _field(step: dict[str, Any], keys: tuple[str, ...]) -> str:
-    """按字段优先级取第一个非空字符串，每个字段依次查 data → args.data → args。"""
+    """按字段优先级取第一个非空字符串，每个字段依次查 result → args.fields → args。"""
     args = step.get("args")
-    data = step.get("data")
-    payload = args.get("data") if isinstance(args, dict) else None
-    sources = (data, payload, args)
+    result = step.get("result")
+    payload = args.get("fields") if isinstance(args, dict) else None
+    sources = (result, payload, args)
     for key in keys:
         for source in sources:
             if not isinstance(source, dict):
@@ -178,7 +178,7 @@ def _render(rule: WorkflowRule, step: dict[str, Any]) -> list[dict[str, Any]]:
         {
             "label": rule.label,
             "value": value,
-            "kind": "next_action",
+            "type": "next_action",
             "next_tool": rule.next_tool,
         }
     ]

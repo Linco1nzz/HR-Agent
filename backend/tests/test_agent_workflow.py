@@ -21,7 +21,7 @@ def _step(
         "tool": tool,
         "status": status,
         "args": args or {},
-        "data": data or {},
+        "result": data or {},
         "content": content,
     }
 
@@ -50,7 +50,7 @@ def test_jd_save_suggests_criteria() -> None:
             "save_resource",
             args={
                 "resource": "jd",
-                "data": {"title": "Java 后端工程师", "content": "JD 正文"},
+                "fields": {"title": "Java 后端工程师", "content": "JD 正文"},
             },
             data={"resource": "jd", "id": "jd-1", "title": "Java 后端工程师"},
         ),
@@ -71,7 +71,7 @@ def test_criteria_save_suggests_scoring_resume() -> None:
             "save_resource",
             args={
                 "resource": "scoring_criteria",
-                "data": {
+                "fields": {
                     "title": "Java 评分标准",
                     "job_title": "Java 后端工程师",
                     "content": "评分标准正文",
@@ -112,7 +112,7 @@ def test_interview_save_is_terminal() -> None:
     steps = [
         _step(
             "save_resource",
-            args={"resource": "interview_plan", "data": {"title": "张三", "content": "方案"}},
+            args={"resource": "interview_plan", "fields": {"title": "张三", "content": "方案"}},
             data={"resource": "interview_plan", "id": "ip-1", "title": "张三"},
         )
     ]
@@ -125,12 +125,12 @@ def test_edit_is_terminal() -> None:
     steps = [
         _step(
             "save_resource",
-            args={"resource": "jd", "data": {"title": "Java", "content": "JD"}},
+            args={"resource": "jd", "fields": {"title": "Java", "content": "JD"}},
             data={"resource": "jd", "id": "jd-1", "title": "Java"},
         ),
         _step(
             "edit_resource",
-            args={"resource": "jd", "resource_id": "jd-1", "data": {"location": "深圳"}},
+            args={"resource": "jd", "resource_id": "jd-1", "fields": {"location": "深圳"}},
             data={"resource": "jd", "id": "jd-1", "title": "Java"},
         ),
     ]
@@ -143,7 +143,7 @@ def test_missing_title_returns_empty() -> None:
     steps = [
         _step(
             "save_resource",
-            args={"resource": "jd", "data": {"title": "", "content": "JD"}},
+            args={"resource": "jd", "fields": {"title": "", "content": "JD"}},
             data={"resource": "jd", "id": "jd-1", "title": ""},
         )
     ]
@@ -154,7 +154,7 @@ def test_missing_title_returns_empty() -> None:
 def test_non_completed_status_returns_empty() -> None:
     """未完成任务不生成建议。"""
     steps = [
-        _step("save_resource", args={"resource": "jd", "data": {"title": "Java"}}),
+        _step("save_resource", args={"resource": "jd", "fields": {"title": "Java"}}),
     ]
 
     assert workflow.build_suggestions(steps, AgentTaskStatus.RUNNING, _config()) == []
@@ -180,7 +180,7 @@ rules:
     steps = [
         _step(
             "save_resource",
-            args={"resource": "interview_plan", "data": {"title": "张三"}},
+            args={"resource": "interview_plan", "fields": {"title": "张三"}},
             data={"resource": "interview_plan", "id": "ip-1", "title": "张三"},
         )
     ]
@@ -217,7 +217,7 @@ rules:
     steps = [
         _step(
             "save_resource",
-            args={"resource": "jd", "data": {"title": "Java"}},
+            args={"resource": "jd", "fields": {"title": "Java"}},
             data={"resource": "jd", "id": "jd-1", "title": "Java"},
         )
     ]

@@ -75,11 +75,11 @@ function isCurrent(step: AgentStep): boolean {
           <span class="agent-step__tool">{{ step.tool }}</span>
         </div>
 
-        <p v-if="step.summary && !step.result_preview" class="agent-step__summary">
+        <p v-if="step.summary && !step.preview" class="agent-step__summary">
           {{ step.summary }}
         </p>
-        <p v-if="step.result_preview" class="agent-step__preview" :title="step.result_preview">
-          {{ step.result_preview }}
+        <p v-if="step.preview" class="agent-step__preview" :title="step.preview">
+          {{ step.preview }}
         </p>
         <p v-if="step.error" class="agent-step__error">{{ step.error }}</p>
       </div>

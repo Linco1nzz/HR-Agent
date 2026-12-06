@@ -42,16 +42,18 @@ def _collect_artifacts(task: AgentTask) -> list[dict[str, Any]]:
     refs: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     for step in task.steps or []:
-        data = step.get("data")
-        if not isinstance(data, dict):
+        result = step.get("result")
+        if not isinstance(result, dict):
             continue
-        resource = data.get("resource")
+        resource = result.get("resource")
         if not isinstance(resource, str):
             continue
         items: list[dict[str, Any]] = []
-        if data.get("id") is not None:
-            items.append({"id": data.get("id"), "title": data.get("title") or data.get("name")})
-        for item in data.get("items") or []:
+        if result.get("id") is not None:
+            items.append(
+                {"id": result.get("id"), "title": result.get("title") or result.get("name")}
+            )
+        for item in result.get("items") or []:
             if isinstance(item, dict):
                 items.append(item)
         for item in items:
