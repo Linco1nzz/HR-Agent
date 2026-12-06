@@ -35,7 +35,7 @@ def configured_key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def install_model(monkeypatch: pytest.MonkeyPatch, model: FakeChatModel) -> FakeChatModel:
-    monkeypatch.setattr(qa_service, "_build_chat_model", lambda: model)
+    monkeypatch.setattr(qa_service, "build_chat_model", lambda **_: model)
     return model
 
 

@@ -34,7 +34,7 @@ backend/
 │   ├── core/               # config/logging/security（密码哈希 + JWT）、异常体系、请求上下文中间件
 │   ├── schemas/            # Pydantic 模型（error/auth/user/ai/jd/scoring_criteria.py）
 │   ├── db/                 # session.py、base.py、models/
-│   ├── services/           # 业务服务层（auth/user/dify_service/jd_service/scoring_criteria_service.py）
+│   ├── services/           # 业务服务层 + 共享 text_extraction / json_parsing / llm_factory
 │   └── api/                # deps.py（当前登录用户 / Dify 客户端依赖）、v1/router.py 与 v1/endpoints/
 └── tests/                  # pytest；集成测试需 --run-integration
 ```

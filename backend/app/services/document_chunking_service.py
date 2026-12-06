@@ -12,18 +12,18 @@
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.core.config import settings
 from app.core.exceptions import DocumentProcessingError
 from app.core.logging import get_logger
+from app.services.json_parsing import parse_json_value
+from app.services.llm_factory import build_chat_model, message_text
 
 logger = get_logger(__name__)
 
@@ -31,7 +31,6 @@ logger = get_logger(__name__)
 MIN_LLM_SPLIT_CHARS = 1_200
 #: 参与 LLM 判断的最大段落数
 MAX_LLM_PARAGRAPHS = 200
-_JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 _SPLIT_KEYS = (
     "split_points",
     "splitPoints",
@@ -160,11 +159,11 @@ async def _ask_for_split_points(prompt: str) -> list[int]:
         return []
 
     try:
-        llm = _build_chat_model()
+        llm = build_chat_model()
         response = await llm.ainvoke(
             [SystemMessage(content=_SYSTEM_PROMPT), HumanMessage(content=prompt)]
         )
-        content = _message_text(response.content)
+        content = message_text(response.content)
         points = _parse_split_points(content)
         logger.info("document_split_points_detected", points=len(points))
         return points
@@ -173,35 +172,9 @@ async def _ask_for_split_points(prompt: str) -> list[int]:
         return []
 
 
-def _build_chat_model() -> ChatOpenAI:
-    return ChatOpenAI(
-        model=settings.deepseek_model,
-        openai_api_key=settings.deepseek_api_key,
-        openai_api_base=settings.deepseek_base_url,
-        temperature=0,
-        timeout=settings.deepseek_timeout_seconds,
-        max_tokens=settings.deepseek_max_tokens,
-        reasoning_effort=settings.deepseek_reasoning_effort,
-    )
-
-
-def _message_text(content: Any) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts: list[str] = []
-        for item in content:
-            if isinstance(item, str):
-                parts.append(item)
-            elif isinstance(item, dict):
-                parts.append(str(item.get("text", "")))
-        return "".join(parts)
-    return str(content)
-
-
 def _parse_split_points(raw: str) -> list[int]:
     """从模型回答中提取段落序号，容忍代码块与尾随逗号。"""
-    data = _extract_json(raw)
+    data = parse_json_value(raw)
     values: Any = data
     if isinstance(data, dict):
         for key in _SPLIT_KEYS:
@@ -225,31 +198,6 @@ def _parse_split_points(raw: str) -> list[int]:
         if point > 1:
             points.append(point)
     return sorted(set(points))
-
-
-def _extract_json(raw: str) -> dict[str, Any] | list[Any] | None:
-    text = raw.strip()
-    candidates: list[str] = [text]
-    candidates.extend(block.strip() for block in _JSON_FENCE.findall(text))
-    for opener, closer in (("{", "}"), ("[", "]")):
-        start = text.find(opener)
-        end = text.rfind(closer)
-        if start != -1 and end > start:
-            candidates.append(text[start : end + 1])
-
-    for candidate in candidates:
-        if not candidate:
-            continue
-        try:
-            data = json.loads(candidate)
-        except (TypeError, ValueError):
-            try:
-                data = json.loads(re.sub(r",\s*([}\]])", r"\1", candidate))
-            except (TypeError, ValueError):
-                continue
-        if isinstance(data, (dict, list)):
-            return data
-    return None
 
 
 def _offsets_from_points(

@@ -62,7 +62,7 @@ async def test_ask_for_split_points_falls_back_on_error(monkeypatch: pytest.Monk
     def boom() -> None:
         raise RuntimeError("LLM 不可用")
 
-    monkeypatch.setattr(chunking, "_build_chat_model", boom)
+    monkeypatch.setattr(chunking, "build_chat_model", boom)
 
     assert await chunking._ask_for_split_points("prompt") == []
 

@@ -9,8 +9,6 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 
@@ -21,6 +19,7 @@ from app.core.exceptions import (
     UnsupportedDocumentFormatError,
 )
 from app.core.logging import get_logger
+from app.services import text_extraction
 
 logger = get_logger(__name__)
 
@@ -30,8 +29,6 @@ SUPPORTED_DOCUMENT_LABEL = "PDF、DOC、DOCX、TXT、MD、CSV"
 #: 解析后的文本上限，避免超大文件占满内存与数据库
 MAX_DOCUMENT_TEXT_LENGTH = 2_000_000
 _TEMP_PREFIX = "hr_kb_"
-_DOC_TIMEOUT_SECONDS = 60
-_TEXT_ENCODINGS = ("utf-8-sig", "utf-16", "gbk", "gb18030", "big5", "latin-1")
 _MIME_TYPES = {
     ".pdf": "application/pdf",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -90,7 +87,7 @@ async def extract_document_text(content: bytes, filename: str) -> str:
         logger.warning("document_parse_failed", filename=filename, file_type=suffix, error=str(exc))
         raise DocumentParseError(f"无法解析该 {suffix.lstrip('.').upper()} 文件") from exc
 
-    text = _normalize_text(text)
+    text = text_extraction.normalize_text(text)
     if not text:
         raise DocumentParseError("无法从文档中提取有效文本，请确认文件不是扫描件或空文档")
     if len(text) > MAX_DOCUMENT_TEXT_LENGTH:
@@ -110,129 +107,22 @@ def _extract_from_temp_file(content: bytes, suffix: str) -> str:
         if suffix in {".txt", ".md", ".markdown", ".csv"}:
             return _load_text_file(path)
         if suffix == ".pdf":
-            return _extract_pdf(path)
+            return text_extraction.extract_pdf(path)
         if suffix == ".docx":
-            return _extract_docx(path)
-        return _extract_legacy_doc(path, Path(tmp))
+            return text_extraction.extract_docx(path)
+        text = text_extraction.extract_legacy_doc(
+            path,
+            Path(tmp),
+            allow_word_com=False,
+            log_prefix="document",
+        )
+        if text:
+            return text
+        raise DocumentParseError(
+            "无法解析旧版 DOC 文件，请安装 antiword / LibreOffice，或将文件另存为 DOCX 后重试"
+        )
 
 
 def _load_text_file(path: Path) -> str:
     """文本类文件按常见编码依次尝试解码（UTF-8 优先，兼容 GBK / Big5）。"""
-    return _decode_bytes(path.read_bytes())
-
-
-def _extract_pdf(path: Path) -> str:
-    import pdfplumber
-
-    with pdfplumber.open(path) as pdf:
-        pages = [page.extract_text() or "" for page in pdf.pages]
-    return "\n".join(pages)
-
-
-def _extract_docx(path: Path) -> str:
-    from docx import Document as DocxDocument
-
-    document = DocxDocument(str(path))
-    parts = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
-    for table in document.tables:
-        for row in table.rows:
-            for cell in row.cells:
-                if cell.text.strip():
-                    parts.append(cell.text)
-    return "\n".join(parts)
-
-
-def _extract_legacy_doc(path: Path, output_dir: Path) -> str:
-    """旧版 DOC：依次尝试系统转换工具。"""
-    for command in _doc_commands(path):
-        text = _run_text_command(command)
-        if text and text.strip():
-            return text
-
-    converted = _convert_with_soffice(path, output_dir)
-    if converted:
-        return converted
-
-    raise DocumentParseError(
-        "无法解析旧版 DOC 文件，请安装 antiword / LibreOffice，或将文件另存为 DOCX 后重试"
-    )
-
-
-def _doc_commands(path: Path) -> list[list[str]]:
-    commands: list[list[str]] = []
-    antiword = shutil.which("antiword")
-    if antiword:
-        commands.append([antiword, "-m", "UTF-8", str(path)])
-    catdoc = shutil.which("catdoc")
-    if catdoc:
-        commands.append([catdoc, "-w", str(path)])
-    return commands
-
-
-def _run_text_command(command: list[str]) -> str | None:
-    try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            timeout=_DOC_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        logger.warning("document_doc_command_failed", command=command[0], error=str(exc))
-        return None
-
-    if result.returncode != 0:
-        return None
-    text = _decode_bytes(result.stdout)
-    return text if text.strip() else None
-
-
-def _convert_with_soffice(path: Path, output_dir: Path) -> str | None:
-    executable = shutil.which("soffice") or shutil.which("libreoffice")
-    if not executable:
-        return None
-
-    try:
-        subprocess.run(
-            [
-                executable,
-                "--headless",
-                "--convert-to",
-                "txt:Text",
-                "--outdir",
-                str(output_dir),
-                str(path),
-            ],
-            capture_output=True,
-            timeout=_DOC_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        logger.warning("document_soffice_failed", error=str(exc))
-        return None
-
-    converted = output_dir / f"{path.stem}.txt"
-    if converted.exists():
-        return _decode_bytes(converted.read_bytes())
-    return None
-
-
-# ---------------------------------------------------------------------------
-# 文本辅助
-# ---------------------------------------------------------------------------
-def _decode_bytes(content: bytes) -> str:
-    for encoding in _TEXT_ENCODINGS:
-        try:
-            return content.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return content.decode("utf-8", errors="ignore")
-
-
-def _normalize_text(text: str) -> str:
-    text = text.replace("\x00", " ").replace("\r\n", "\n").replace("\r", "\n")
-    lines = [line.rstrip() for line in text.split("\n")]
-    normalized = "\n".join(lines)
-    while "\n\n\n" in normalized:
-        normalized = normalized.replace("\n\n\n", "\n\n")
-    return normalized.strip()
+    return text_extraction.decode_bytes(path.read_bytes())

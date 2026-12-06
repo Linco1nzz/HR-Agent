@@ -22,6 +22,7 @@ from app.schemas.ai import ChatResponse, ChatUsage, WorkflowType
 from app.schemas.resume_evaluation import ResumeStatus
 from app.services import (
     dify_service,
+    resume_evaluation_parser,
     resume_evaluation_service,
     scoring_criteria_service,
 )
@@ -351,7 +352,7 @@ def test_parse_evaluation_handles_fenced_json_and_aliases() -> None:
 ```
 """
 
-    parsed = resume_evaluation_service.parse_evaluation(answer)
+    parsed = resume_evaluation_parser.parse_evaluation(answer)
 
     assert parsed.total_score == 85.0
     assert parsed.metrics[0].name == "专业技能"
@@ -374,7 +375,7 @@ def test_parse_evaluation_matches_dify_type3_contract() -> None:
         '"school": "上海理工大学"}'
     )
 
-    parsed = resume_evaluation_service.parse_evaluation(answer)
+    parsed = resume_evaluation_parser.parse_evaluation(answer)
 
     assert parsed.total_score == 85.0
     assert parsed.metrics[0].name == "学历"
@@ -388,7 +389,7 @@ def test_parse_evaluation_matches_dify_type3_contract() -> None:
 
 
 def test_parse_evaluation_repairs_trailing_comma() -> None:
-    parsed = resume_evaluation_service.parse_evaluation(
+    parsed = resume_evaluation_parser.parse_evaluation(
         '{"evaluation_metrics": [{"name": "学历", "score": 15, "max": 20,}], "total_score": 85,}'
     )
 
@@ -397,7 +398,7 @@ def test_parse_evaluation_repairs_trailing_comma() -> None:
 
 
 def test_parse_evaluation_keeps_raw_answer_when_json_is_invalid() -> None:
-    parsed = resume_evaluation_service.parse_evaluation("这是一段没有 JSON 的 AI 评价。")
+    parsed = resume_evaluation_parser.parse_evaluation("这是一段没有 JSON 的 AI 评价。")
 
     assert parsed.total_score is None
     assert parsed.metrics == []
@@ -405,7 +406,7 @@ def test_parse_evaluation_keeps_raw_answer_when_json_is_invalid() -> None:
 
 
 def test_parse_evaluation_handles_metric_list_root() -> None:
-    parsed = resume_evaluation_service.parse_evaluation(
+    parsed = resume_evaluation_parser.parse_evaluation(
         '[{"name": "学历", "score": 15, "max": 20, "reason": "本科"}]'
     )
 

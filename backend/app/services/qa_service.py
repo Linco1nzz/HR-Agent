@@ -24,7 +24,6 @@ from langchain_core.messages import (
     HumanMessage,
     SystemMessage,
 )
-from langchain_openai import ChatOpenAI
 from sqlalchemy import select
 
 from app.core.config import settings
@@ -34,10 +33,9 @@ from app.core.logging import get_logger
 from app.db.models import Conversation, KnowledgeBase, Message, User
 from app.db.session import SessionLocal
 from app.services import conversation_service, kb_retrieval_service, rerank_service
-
-# 复用文档切块服务中经过实战检验的 LLM 文本提取与健壮 JSON 解析
-from app.services.document_chunking_service import _extract_json, _message_text
+from app.services.json_parsing import parse_json_value
 from app.services.kb_retrieval_service import RetrievedChunk
+from app.services.llm_factory import build_chat_model, message_text
 
 logger = get_logger(__name__)
 
@@ -98,36 +96,8 @@ class _ChatContext:
 
 
 # ---------------------------------------------------------------------------
-# LLM 基础设施
+# 提示词与回答
 # ---------------------------------------------------------------------------
-def _build_chat_model() -> ChatOpenAI:
-    """路由 / 改写用的非流式模型（与文档切块服务同款参数）。"""
-    return ChatOpenAI(
-        model=settings.deepseek_model,
-        openai_api_key=settings.deepseek_api_key,
-        openai_api_base=settings.deepseek_base_url,
-        temperature=0,
-        timeout=settings.deepseek_timeout_seconds,
-        max_tokens=settings.deepseek_max_tokens,
-        reasoning_effort=settings.deepseek_reasoning_effort,
-    )
-
-
-def _build_answer_model() -> ChatOpenAI:
-    """回答用的流式模型；stream_usage 尽力拿 token 统计。"""
-    return ChatOpenAI(
-        model=settings.deepseek_model,
-        openai_api_key=settings.deepseek_api_key,
-        openai_api_base=settings.deepseek_base_url,
-        temperature=settings.qa_temperature,
-        timeout=settings.deepseek_timeout_seconds,
-        max_tokens=settings.qa_max_answer_tokens,
-        reasoning_effort=settings.deepseek_reasoning_effort,
-        streaming=True,
-        stream_usage=True,
-    )
-
-
 def _format_history(history: list[tuple[str, str]]) -> str:
     """把最近若干轮历史拼成提示词文本。"""
     recent = history[-(settings.qa_history_turns * 2) :]
@@ -163,10 +133,10 @@ async def route_question(
         f"用户最新问题：{question}"
     )
     try:
-        response = await _build_chat_model().ainvoke(
+        response = await build_chat_model().ainvoke(
             [SystemMessage(content=_ROUTE_SYSTEM_PROMPT), HumanMessage(content=prompt)]
         )
-        data = _extract_json(_message_text(response.content))
+        data = parse_json_value(message_text(response.content))
         if isinstance(data, dict) and "use_kb" in data:
             use_kb = data["use_kb"]
             if isinstance(use_kb, str):
@@ -187,10 +157,10 @@ async def enhance_query(question: str, history: list[tuple[str, str]]) -> dict[s
 
     prompt = f"对话历史：\n{_format_history(history)}\n\n用户最新问题：{question}"
     try:
-        response = await _build_chat_model().ainvoke(
+        response = await build_chat_model().ainvoke(
             [SystemMessage(content=_ENHANCE_SYSTEM_PROMPT), HumanMessage(content=prompt)]
         )
-        data = _extract_json(_message_text(response.content))
+        data = parse_json_value(message_text(response.content))
         if not isinstance(data, dict):
             logger.warning("qa_enhance_parse_failed")
             return fallback
@@ -248,7 +218,12 @@ async def stream_answer(
     route: str,
 ) -> AsyncIterator[AIMessageChunk]:
     """流式生成回答，逐块产出 LangChain 消息块。"""
-    model = _build_answer_model()
+    model = build_chat_model(
+        temperature=settings.qa_temperature,
+        max_tokens=settings.qa_max_answer_tokens,
+        streaming=True,
+        stream_usage=True,
+    )
     messages = build_answer_messages(question, history=history, sources=sources, route=route)
     async for chunk in model.astream(messages):
         yield chunk
@@ -453,7 +428,7 @@ async def chat(
             usage = getattr(chunk, "usage_metadata", None)
             if usage and usage.get("total_tokens") is not None:
                 tokens_used = int(usage["total_tokens"])
-            text = _message_text(chunk.content)
+            text = message_text(chunk.content)
             if text:
                 fragments.append(text)
                 yield "delta", {"content": text}

@@ -8,7 +8,7 @@ import pytest
 from docx import Document
 
 from app.core.exceptions import ResumeParseError, ResumeTooLargeError, UnsupportedResumeFormatError
-from app.services import resume_parser_service
+from app.services import resume_parser_service, text_extraction
 
 
 def make_docx_bytes(*paragraphs: str) -> bytes:
@@ -79,7 +79,11 @@ async def test_extract_resume_rejects_overlong_text() -> None:
 def test_extract_doc_falls_back_to_system_converter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(resume_parser_service, "_try_antiword", lambda _path: None)
-    monkeypatch.setattr(resume_parser_service, "_try_catdoc", lambda _path: "旧版 DOC 内容")
+    monkeypatch.setattr(text_extraction, "legacy_doc_commands", lambda _path: [["catdoc", "-w"]])
+    monkeypatch.setattr(
+        text_extraction,
+        "run_text_command",
+        lambda _command, *, log_event: "旧版 DOC 内容",
+    )
 
     assert resume_parser_service._extract_doc(b"fake-doc") == "旧版 DOC 内容"
