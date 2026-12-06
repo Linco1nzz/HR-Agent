@@ -6,7 +6,6 @@ AI 生成复用 :mod:`app.services.dify_service` 的 Chatflow type=1 分支；�
 
 from __future__ import annotations
 
-import re
 from collections.abc import AsyncIterator
 from uuid import UUID
 
@@ -29,6 +28,7 @@ from app.schemas.jd import (
 )
 from app.services import dify_service
 from app.services.streaming import ChatflowResult, stream_chatflow
+from app.services.text import strip_markdown
 
 logger = get_logger(__name__)
 
@@ -126,25 +126,6 @@ async def update_jd(
     await db.refresh(record)
     logger.info("jd_updated", jd_id=str(record.id), user_id=str(user_id), fields=sorted(data))
     return record
-
-
-_FENCED_CODE = re.compile(r"```.*?```", re.DOTALL)
-_HEADING = re.compile(r"^#{1,6}\s+", re.MULTILINE)
-_BOLD = re.compile(r"(\*\*|__)(.+?)\1")
-_INLINE_CODE = re.compile(r"`([^`]+)`")
-_LIST_MARKER = re.compile(r"^\s*[-*+]\s+", re.MULTILINE)
-_ORDERED_MARKER = re.compile(r"^\s*\d+\.\s+", re.MULTILINE)
-
-
-def strip_markdown(text: str) -> str:
-    """把 Markdown 转成适合列表摘要的纯文本（只做轻量清理）。"""
-    plain = _FENCED_CODE.sub(" ", text)
-    plain = _HEADING.sub("", plain)
-    plain = _BOLD.sub(r"\2", plain)
-    plain = _INLINE_CODE.sub(r"\1", plain)
-    plain = _LIST_MARKER.sub("\u2022 ", plain)
-    plain = _ORDERED_MARKER.sub("", plain)
-    return re.sub(r"\s+", " ", plain).strip()
 
 
 def to_list_item(record: JobDescription, criteria_count: int = 0) -> JobDescriptionListItem:

@@ -11,7 +11,7 @@ import pytest
 from app.core.exceptions import AgentToolFailedError
 from app.db.models import AgentTask, Conversation
 from app.schemas.agent import AgentStepStatus, AgentTaskStatus
-from app.services.agent import events, tools, worker
+from app.services.agent import events, tools, worker, worker_messages
 
 
 class FakeScalars:
@@ -635,7 +635,7 @@ async def test_rewrite_appends_diff_confirm_and_resumes(
 def test_progress_snapshot_contains_steps() -> None:
     """进度卡快照包含任务、耗时与步骤摘要。"""
     task = _pending_save_task()
-    snapshot = worker._progress_snapshot(task, AgentTaskStatus.WAITING_CONFIRM)
+    snapshot = worker_messages.progress_snapshot(task, AgentTaskStatus.WAITING_CONFIRM)
 
     assert snapshot["task_id"] == str(task.id)
     assert snapshot["status"] == AgentTaskStatus.WAITING_CONFIRM.value
@@ -655,7 +655,7 @@ def test_progress_snapshot_includes_decisions() -> None:
             "at": "2026-11-30T12:00:00+00:00",
         },
     }
-    snapshot = worker._progress_snapshot(task, AgentTaskStatus.COMPLETED)
+    snapshot = worker_messages.progress_snapshot(task, AgentTaskStatus.COMPLETED)
 
     assert snapshot["decisions"][0]["action"] == "confirm"
     assert snapshot["decisions"][0]["summary"] == "即将保存 JD"
@@ -666,7 +666,7 @@ async def test_assistant_message_persists_progress(published: PublishedEvents) -
     task = _pending_save_task()
     db = FakeSession(task)
 
-    await worker._write_assistant_message(db, task, AgentTaskStatus.WAITING_CONFIRM)
+    await worker_messages.write_assistant_message(db, task, AgentTaskStatus.WAITING_CONFIRM)
 
     record = db.added[-1]
     assert record.meta_data["progress"]["task_id"] == str(task.id)
@@ -685,7 +685,7 @@ async def test_assistant_message_persists_next_suggestion(
     }
     db = FakeSession(task)
 
-    await worker._write_assistant_message(db, task, AgentTaskStatus.COMPLETED)
+    await worker_messages.write_assistant_message(db, task, AgentTaskStatus.COMPLETED)
 
     record = db.added[-1]
     suggestions = record.meta_data["suggestions"]
@@ -795,11 +795,11 @@ def test_assistant_content_only_contains_output() -> None:
     task = _pending_save_task()
     task.steps[1] = {**task.steps[1], "status": "completed", "result_preview": "已保存 JD"}
 
-    content = worker._assistant_content(task, AgentTaskStatus.COMPLETED, None)
+    content = worker_messages.assistant_content(task, AgentTaskStatus.COMPLETED, None)
 
     assert content == "JD 正文"
     assert "已保存 JD" not in content
-    outputs = worker._collect_outputs(task, AgentTaskStatus.COMPLETED)
+    outputs = worker_messages.collect_outputs(task, AgentTaskStatus.COMPLETED)
     assert len(outputs) == 1
     assert outputs[0]["kind"] == "jd"
     assert outputs[0]["content"] == "JD 正文"
@@ -833,7 +833,7 @@ def test_collect_outputs_prefers_final_content() -> None:
         ],
     )
 
-    outputs = worker._collect_outputs(task, AgentTaskStatus.COMPLETED)
+    outputs = worker_messages.collect_outputs(task, AgentTaskStatus.COMPLETED)
 
     assert len(outputs) == 1
     assert outputs[0]["content"] == "新正文"
@@ -867,7 +867,7 @@ def test_collect_outputs_multiple_kinds() -> None:
         ],
     )
 
-    outputs = worker._collect_outputs(task, AgentTaskStatus.COMPLETED)
+    outputs = worker_messages.collect_outputs(task, AgentTaskStatus.COMPLETED)
 
     assert [item["kind"] for item in outputs] == ["jd", "scoring_criteria"]
     assert outputs[1]["content"] == "评分标准正文"
@@ -883,7 +883,7 @@ def test_assistant_content_falls_back_to_last_summary() -> None:
         ],
     )
 
-    content = worker._assistant_content(task, AgentTaskStatus.COMPLETED, None)
+    content = worker_messages.assistant_content(task, AgentTaskStatus.COMPLETED, None)
 
     assert content == "已删除 JD"
 
@@ -891,5 +891,5 @@ def test_assistant_content_falls_back_to_last_summary() -> None:
 def test_assistant_content_failed_uses_error() -> None:
     """失败任务的助手消息使用失败原因。"""
     task = make_task()
-    content = worker._assistant_content(task, AgentTaskStatus.FAILED, "Dify 不可用")
+    content = worker_messages.assistant_content(task, AgentTaskStatus.FAILED, "Dify 不可用")
     assert content == "Dify 不可用"

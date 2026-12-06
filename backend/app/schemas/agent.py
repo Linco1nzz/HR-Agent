@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -42,6 +42,25 @@ class AgentConfirmAction(StrEnum):
 
     CONFIRM = "confirm"
     CANCEL = "cancel"
+
+
+class AgentPendingKind(StrEnum):
+    """挂起类型：确认 / 选目标 / 补关键词 / 填修改内容。"""
+
+    CONFIRM = "confirm"
+    SELECT_TARGET = "select_target"
+    RETRY_TARGET = "retry_target"
+    EDIT_FORM = "edit_form"
+
+
+class AgentDecisionAction(StrEnum):
+    """用户在挂起环节做出的决定。"""
+
+    CONFIRM = "confirm"
+    CANCEL = "cancel"
+    SELECT = "select"
+    RETRY = "retry"
+    SUBMIT = "submit"
 
 
 #: 任务终态，用于判断是否还需要保持 SSE 连接
@@ -105,8 +124,9 @@ class AgentConfirmRead(BaseModel):
     summary: str = Field(description="确认摘要")
     args: dict[str, Any] = Field(default_factory=dict, description="当前参数")
     editable: bool = Field(default=False, description="是否允许修改参数后确认")
-    kind: Literal["confirm", "select_target", "retry_target", "edit_form"] = Field(
-        default="confirm", description="挂起类型：确认 / 选目标 / 补关键词 / 填修改内容"
+    kind: AgentPendingKind = Field(
+        default=AgentPendingKind.CONFIRM,
+        description="挂起类型：确认 / 选目标 / 补关键词 / 填修改内容",
     )
     resource: str | None = Field(default=None, description="目标资源类型")
     candidates: list[AgentCandidate] = Field(default_factory=list, description="候选资源")

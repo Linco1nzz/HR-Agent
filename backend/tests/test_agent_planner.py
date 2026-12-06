@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from app.core.config import settings
-from app.services.agent import planner
+from app.services.agent import planner, planner_rules
 
 
 class FakeMessage:
@@ -42,7 +42,7 @@ def _payload(data: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 def test_rules_plan_extracts_jd_title() -> None:
     """「给产品经理生成 JD」→ 一个 generate_jd 步骤。"""
-    result = planner.plan_with_rules("给产品经理生成一份 JD")
+    result = planner_rules.plan_with_rules("给产品经理生成一份 JD")
     assert result.source == "rules"
     assert result.intent == "generate"
     assert len(result.steps) == 1
@@ -52,7 +52,7 @@ def test_rules_plan_extracts_jd_title() -> None:
 
 def test_rules_plan_queries_jd() -> None:
     """查询类指令 → query_resource。"""
-    result = planner.plan_with_rules("列出所有 JD")
+    result = planner_rules.plan_with_rules("列出所有 JD")
     assert result.intent == "query"
     assert result.steps[0].tool == "query_resource"
     assert result.steps[0].args["resource"] == "jd"
@@ -60,21 +60,21 @@ def test_rules_plan_queries_jd() -> None:
 
 def test_rules_plan_falls_back_to_reply() -> None:
     """无法识别的指令给出兜底回复而不是臆造步骤。"""
-    result = planner.plan_with_rules("帮我订一杯咖啡")
+    result = planner_rules.plan_with_rules("帮我订一杯咖啡")
     assert result.steps == []
-    assert result.reply == planner.FALLBACK_REPLY
+    assert result.reply == planner_rules.FALLBACK_REPLY
 
 
 def test_rules_plan_jd_without_title_asks_for_title() -> None:
     """有生成意图但没有职位名时提示补充。"""
-    result = planner.plan_with_rules("帮我生成一份 JD")
+    result = planner_rules.plan_with_rules("帮我生成一份 JD")
     assert result.steps == []
     assert "职位名称" in (result.reply or "")
 
 
 def test_rules_plan_edit_jd_uses_resolve_and_rewrite() -> None:
     """编辑 JD 的规则模板：先定位、再改写，写步骤引用定位步骤。"""
-    result = planner.plan_with_rules("把JD中算法工程师岗位的base地改成上海")
+    result = planner_rules.plan_with_rules("把JD中算法工程师岗位的base地改成上海")
     assert result.intent == "edit"
     assert [step.tool for step in result.steps] == ["resolve_resource", "rewrite_resource"]
     assert result.steps[0].args["resource"] == "jd"
@@ -84,7 +84,7 @@ def test_rules_plan_edit_jd_uses_resolve_and_rewrite() -> None:
 
 def test_rules_plan_delete_jd_uses_resolve_and_delete() -> None:
     """删除 JD 的规则模板：先定位、再删除。"""
-    result = planner.plan_with_rules("删除算法工程师的JD")
+    result = planner_rules.plan_with_rules("删除算法工程师的JD")
     assert result.intent == "delete"
     assert [step.tool for step in result.steps] == ["resolve_resource", "delete_resource"]
     assert result.steps[1].target_ref == 0
@@ -379,17 +379,17 @@ async def test_plan_write_without_reply_uses_clarification(
 
 def test_rules_write_without_resource_asks_for_target() -> None:
     """规则兜底遇到写动词但没有资源时，给出具体澄清而不是通用兜底。"""
-    result = planner.plan_with_rules("帮我改一下")
+    result = planner_rules.plan_with_rules("帮我改一下")
 
     assert result.steps == []
     assert result.reply is not None
-    assert result.reply != planner.FALLBACK_REPLY
+    assert result.reply != planner_rules.FALLBACK_REPLY
     assert "哪份资源" in result.reply
 
 
 def test_rules_guided_edit_for_field_only() -> None:
     """只说了字段没给新值时，规则生成三步骨架。"""
-    result = planner.plan_with_rules("我想修改薪资")
+    result = planner_rules.plan_with_rules("我想修改薪资")
 
     assert result.intent == "edit"
     assert [step.tool for step in result.steps] == [
@@ -403,7 +403,7 @@ def test_rules_guided_edit_for_field_only() -> None:
 
 def test_rules_complete_edit_skips_collect() -> None:
     """给了明确新值时不插入 collect_edit。"""
-    result = planner.plan_with_rules("把JD中算法工程师岗位的base地改成上海")
+    result = planner_rules.plan_with_rules("把JD中算法工程师岗位的base地改成上海")
 
     assert [step.tool for step in result.steps] == ["resolve_resource", "rewrite_resource"]
 

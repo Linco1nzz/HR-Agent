@@ -8,12 +8,29 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from app.core.exceptions import AgentToolValidationError
+
+
+#: 工具名（集中定义，避免各模块散落裸字符串）
+class ToolName(StrEnum):
+    GENERATE_JD = "generate_jd"
+    GENERATE_CRITERIA = "generate_criteria"
+    GENERATE_INTERVIEW = "generate_interview"
+    SCORE_RESUME = "score_resume"
+    QUERY_RESOURCE = "query_resource"
+    RESOLVE_RESOURCE = "resolve_resource"
+    COLLECT_EDIT = "collect_edit"
+    REWRITE_RESOURCE = "rewrite_resource"
+    SAVE_RESOURCE = "save_resource"
+    EDIT_RESOURCE = "edit_resource"
+    DELETE_RESOURCE = "delete_resource"
+
 
 #: 业务资源类型（保存 / 编辑 / 删除 / 查询共用）
 ResourceType = Literal["jd", "scoring_criteria", "interview_plan"]
@@ -170,7 +187,7 @@ class DeleteResourceParams(ToolParams):
 class ToolSpec:
     """一个工具的执行契约。"""
 
-    name: str
+    name: ToolName
     name_cn: str
     description: str
     params_model: type[BaseModel]
@@ -182,20 +199,30 @@ class ToolSpec:
     target_arg: str | None = None
     #: 期望的目标资源类型（None 表示由 args.resource 决定）
     target_resource: QueryResourceType | None = None
+    #: 允许出现在哪些 plan intent 下（同一工具可以属于多个 intent）
+    intents: frozenset[str] = frozenset()
+    #: 是否算 plan 里的“写步骤”（生成类不算，它们会自动追加保存）
+    is_write: bool = False
+    #: 生成正文对应的资源类型（用于产出卡）
+    output_kind: str | None = None
+    #: 是否算工作流的“动作类步骤”（用于下一步建议）
+    is_action: bool = False
 
 
 #: 工具注册表：SPEC 的 AVAILABLE_TOOLS 由它派生。
 TOOL_SPECS: dict[str, ToolSpec] = {
     "generate_jd": ToolSpec(
-        name="generate_jd",
+        name=ToolName.GENERATE_JD,
         name_cn="生成 JD",
         description="根据岗位信息生成 JD 正文；执行前以可编辑表单确认参数，生成结果需再确认后才落库。",
         params_model=GenerateJdParams,
         require_confirm=True,
         editable=True,
+        intents=frozenset({"generate", "save"}),
+        output_kind="jd",
     ),
     "generate_criteria": ToolSpec(
-        name="generate_criteria",
+        name=ToolName.GENERATE_CRITERIA,
         name_cn="生成评分标准",
         description="根据已保存的 JD 生成简历评分标准；结果不落库，保存需确认。",
         params_model=GenerateCriteriaParams,
@@ -203,9 +230,11 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         editable=False,
         target_arg="job_description_id",
         target_resource="jd",
+        intents=frozenset({"generate", "save"}),
+        output_kind="scoring_criteria",
     ),
     "generate_interview": ToolSpec(
-        name="generate_interview",
+        name=ToolName.GENERATE_INTERVIEW,
         name_cn="生成面试方案",
         description="根据简历评估记录生成面试方案；结果不落库，保存需确认。",
         params_model=GenerateInterviewParams,
@@ -213,9 +242,11 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         editable=False,
         target_arg="resume_evaluation_id",
         target_resource="resume_evaluation",
+        intents=frozenset({"generate", "save"}),
+        output_kind="interview_plan",
     ),
     "score_resume": ToolSpec(
-        name="score_resume",
+        name=ToolName.SCORE_RESUME,
         name_cn="简历评分",
         description="按 JD 的评分标准对已有简历或表单内上传的简历评分并落库；执行前确认参数。",
         params_model=ScoreResumeParams,
@@ -223,17 +254,20 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         editable=True,
         target_arg="job_description_id",
         target_resource="jd",
+        intents=frozenset({"generate"}),
+        is_action=True,
     ),
     "query_resource": ToolSpec(
-        name="query_resource",
+        name=ToolName.QUERY_RESOURCE,
         name_cn="查询资源",
         description="只读查询 JD / 评分标准 / 简历记录 / 面试方案，用于选择目标资源。",
         params_model=QueryResourceParams,
         require_confirm=False,
         editable=False,
+        intents=frozenset({"query"}),
     ),
     "resolve_resource": ToolSpec(
-        name="resolve_resource",
+        name=ToolName.RESOLVE_RESOURCE,
         name_cn="定位资源",
         description=(
             "按最近产物或关键字定位唯一目标资源；唯一命中时绑定 ID，多候选 / 无命中时"
@@ -242,9 +276,10 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         params_model=ResolveResourceParams,
         require_confirm=False,
         editable=False,
+        intents=frozenset({"query"}),
     ),
     "collect_edit": ToolSpec(
-        name="collect_edit",
+        name=ToolName.COLLECT_EDIT,
         name_cn="确定修改内容",
         description=(
             "挂起表单收集「改哪个字段、改成什么」；确认后产出修改要求，交给 rewrite_resource。"
@@ -253,9 +288,11 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         require_confirm=False,
         editable=False,
         target_arg="resource_id",
+        intents=frozenset({"edit"}),
+        is_write=True,
     ),
     "rewrite_resource": ToolSpec(
-        name="rewrite_resource",
+        name=ToolName.REWRITE_RESOURCE,
         name_cn="改写资源",
         description=(
             "读取目标资源正文并按指令改写（不落库）；改写结果会自动追加一个保存确认步骤。"
@@ -264,34 +301,65 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         require_confirm=False,
         editable=False,
         target_arg="resource_id",
+        intents=frozenset({"edit"}),
+        is_write=True,
     ),
     "save_resource": ToolSpec(
-        name="save_resource",
+        name=ToolName.SAVE_RESOURCE,
         name_cn="保存资源",
         description="把生成结果落库为 JD / 评分标准 / 面试方案；执行前需确认，可修改落库字段。",
         params_model=SaveResourceParams,
         require_confirm=True,
         editable=True,
+        intents=frozenset({"save"}),
+        is_write=True,
+        is_action=True,
     ),
     "edit_resource": ToolSpec(
-        name="edit_resource",
+        name=ToolName.EDIT_RESOURCE,
         name_cn="编辑资源",
         description="修改已保存的 JD / 评分标准 / 面试方案；执行前需确认。",
         params_model=EditResourceParams,
         require_confirm=True,
         editable=True,
         target_arg="resource_id",
+        intents=frozenset({"edit"}),
+        is_write=True,
+        is_action=True,
     ),
     "delete_resource": ToolSpec(
-        name="delete_resource",
+        name=ToolName.DELETE_RESOURCE,
         name_cn="删除资源",
         description="删除（软删除）已保存的 JD / 评分标准 / 面试方案；执行前需确认，确认卡片只读。",
         params_model=DeleteResourceParams,
         require_confirm=True,
         editable=False,
         target_arg="resource_id",
+        intents=frozenset({"delete"}),
+        is_write=True,
+        is_action=True,
     ),
 }
+
+#: 规划意图全集
+PLAN_INTENTS = frozenset({"query", "generate", "edit", "delete", "save"})
+#: 写意图（计划里必须落到写步骤）
+WRITE_INTENTS = frozenset({"edit", "delete", "save"})
+#: 每个 intent 允许包含的工具
+INTENT_TOOLS: dict[str, frozenset[str]] = {
+    intent: frozenset(spec.name.value for spec in TOOL_SPECS.values() if intent in spec.intents)
+    for intent in PLAN_INTENTS
+}
+#: 算作写步骤的工具（生成类不算，它们会自动追加保存）
+WRITE_TOOLS = frozenset(spec.name.value for spec in TOOL_SPECS.values() if spec.is_write)
+#: 生成正文对应的资源类型
+OUTPUT_TOOL_KINDS: dict[str, str] = {
+    spec.name.value: spec.output_kind
+    for spec in TOOL_SPECS.values()
+    if spec.output_kind is not None
+}
+#: 工作流的动作类步骤
+ACTION_TOOLS = frozenset(spec.name.value for spec in TOOL_SPECS.values() if spec.is_action)
 
 #: SPEC 2.5 要求的原子工具清单：工具名 → 中文名 / 是否需要确认
 AVAILABLE_TOOLS: dict[str, dict[str, Any]] = {

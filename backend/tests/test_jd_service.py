@@ -21,6 +21,7 @@ from app.schemas.jd import (
     JobDescriptionUpdate,
 )
 from app.services import dify_service, jd_service
+from app.services.text import strip_markdown
 
 
 def make_generate_payload(**overrides: Any) -> GenerateJDRequest:
@@ -239,7 +240,7 @@ def test_to_list_item_builds_preview() -> None:
 def test_strip_markdown_removes_common_syntax() -> None:
     content = "# 岗位职责\n\n- **负责**前端 `Vue` 开发\n\n1. 第一项"
 
-    assert jd_service.strip_markdown(content) == "岗位职责 \u2022 负责前端 Vue 开发 第一项"
+    assert strip_markdown(content) == "岗位职责 \u2022 负责前端 Vue 开发 第一项"
 
 
 def test_to_list_item_removes_leading_title() -> None:

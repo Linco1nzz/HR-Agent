@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.core.config import BACKEND_DIR
 from app.core.logging import get_logger
-from app.schemas.agent import AgentTaskStatus
+from app.schemas.agent import AgentStepStatus, AgentTaskStatus
 from app.services.agent import registry
 
 logger = get_logger(__name__)
@@ -26,8 +26,6 @@ WORKFLOW_PATH = BACKEND_DIR / "config" / "agent_workflow.yaml"
 
 #: 允许作为触发资源的类型
 _RESOURCE_TYPES = frozenset({"jd", "scoring_criteria", "interview_plan", "resume_evaluation"})
-#: 动作类步骤；遇到这些步骤就停止向前找
-_ACTION_TOOLS = frozenset({"save_resource", "score_resume", "edit_resource", "delete_resource"})
 
 
 class WorkflowRule(BaseModel):
@@ -199,17 +197,17 @@ def build_suggestions(
         return []
 
     for step in reversed(steps or []):
-        if step.get("status") != "completed":
+        if step.get("status") != AgentStepStatus.COMPLETED.value:
             continue
         tool = str(step.get("tool") or "")
-        if tool not in _ACTION_TOOLS:
+        if tool not in registry.ACTION_TOOLS:
             continue
-        if tool == "edit_resource" or tool == "delete_resource":
+        if tool in {registry.ToolName.EDIT_RESOURCE, registry.ToolName.DELETE_RESOURCE}:
             return []
-        if tool == "save_resource":
+        if tool == registry.ToolName.SAVE_RESOURCE:
             resource = _field(step, ("resource",))
-            rule = rules.get(("save_resource", resource))
+            rule = rules.get((registry.ToolName.SAVE_RESOURCE.value, resource))
             return _render(rule, step) if rule is not None else []
-        rule = rules.get(("score_resume", None))
+        rule = rules.get((registry.ToolName.SCORE_RESUME.value, None))
         return _render(rule, step) if rule is not None else []
     return []

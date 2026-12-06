@@ -31,6 +31,7 @@ from app.schemas.interview_plan import (
 )
 from app.services import dify_service, jd_service, resume_evaluation_service
 from app.services.streaming import ChatflowResult, stream_chatflow
+from app.services.text import strip_markdown
 
 logger = get_logger(__name__)
 
@@ -273,7 +274,7 @@ async def stream_generate_interview_plan(
 # ---------------------------------------------------------------------------
 def to_list_item(record: InterviewPlan) -> InterviewPlanListItem:
     """把 ORM 记录转换为列表项，并生成去格式 / 去换行的正文摘要。"""
-    preview = jd_service.strip_markdown(record.content)
+    preview = strip_markdown(record.content)
     if preview.startswith(record.candidate_name):
         preview = preview[len(record.candidate_name) :].lstrip(" -—:：")
     if len(preview) > _PREVIEW_LENGTH:

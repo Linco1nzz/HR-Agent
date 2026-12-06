@@ -563,6 +563,9 @@ SSE 事件序列：`meta`（消息 id / 路由 / 改写 / 关键词）→ `sourc
 需求与技术依据见仓库根目录 `doc/SPEC_REFACTOR.md`，设计决策见 `docs/adr/0001`~`0008`。
 
 - 入口：`POST /api/v1/agent/chat`（立即返回 `task_id`，后台 `BackgroundTasks` 执行）；
+- 代码布局：`planner`（编排/校验）+ `planner_prompt` + `planner_rules` + `planner_types`；
+  `tools` 门面 + `tool_generation` / `tool_resources` / `tool_writes`；`worker` 状态机 +
+  `worker_context` / `worker_messages`；工具元数据集中在 `registry.ToolSpec`（ADR 0013）；
 - 进度：`GET /api/v1/agent/stream/{task_id}`，先推数据库快照再订阅 Redis `task_channel:{task_id}`，
   事件为 `task_started` / `step` / `message` / `confirm_required` / `task_end`；
 - 确认：`POST /api/v1/agent/confirm`（`action=confirm/cancel`，confirm 可带修改后参数）；

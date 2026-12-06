@@ -34,6 +34,7 @@ from app.schemas.agent import (
     AgentConfirmAction,
     AgentConfirmRequest,
     AgentConfirmResponse,
+    AgentPendingKind,
     AgentResumeUploadResponse,
     AgentTaskRead,
     AgentTaskStatus,
@@ -236,36 +237,50 @@ async def confirm_task(
         )
 
     pending = task.pending_confirm
-    kind = str(pending.get("kind") or "confirm")
+    kind = str(pending.get("kind") or AgentPendingKind.CONFIRM.value)
     if payload.action is AgentConfirmAction.CONFIRM:
         params = payload.params or {}
-        if kind == "select_target":
+        if kind == AgentPendingKind.SELECT_TARGET:
             if not params.get("resource_id"):
-                raise BadRequestError("请选择目标资源", details={"kind": kind})
+                raise BadRequestError(
+                    "请选择目标资源", details={"kind": AgentPendingKind.SELECT_TARGET.value}
+                )
             try:
                 UUID(str(params["resource_id"]))
             except ValueError as exc:
-                raise BadRequestError("目标资源 ID 不合法", details={"kind": kind}) from exc
-        elif kind == "retry_target":
+                raise BadRequestError(
+                    "目标资源 ID 不合法", details={"kind": AgentPendingKind.SELECT_TARGET.value}
+                ) from exc
+        elif kind == AgentPendingKind.RETRY_TARGET:
             keyword = params.get("keyword")
             if not isinstance(keyword, str) or not keyword.strip():
-                raise BadRequestError("请补充关键词", details={"kind": kind})
-        elif kind == "edit_form":
+                raise BadRequestError(
+                    "请补充关键词", details={"kind": AgentPendingKind.RETRY_TARGET.value}
+                )
+        elif kind == AgentPendingKind.EDIT_FORM:
             field = params.get("field")
             value = params.get("value")
             if not isinstance(field, str) or not field.strip():
-                raise BadRequestError("请选择要修改的字段", details={"kind": kind})
+                raise BadRequestError(
+                    "请选择要修改的字段", details={"kind": AgentPendingKind.EDIT_FORM.value}
+                )
             if not isinstance(value, str) or not value.strip():
-                raise BadRequestError("请输入新的值", details={"kind": kind})
+                raise BadRequestError(
+                    "请输入新的值", details={"kind": AgentPendingKind.EDIT_FORM.value}
+                )
             instruction = params.get("instruction")
             if instruction is not None and not isinstance(instruction, str):
-                raise BadRequestError("修改说明必须是文本", details={"kind": kind})
+                raise BadRequestError(
+                    "修改说明必须是文本", details={"kind": AgentPendingKind.EDIT_FORM.value}
+                )
         elif params:
             merged = {**pending.get("args", {}), **params}
             registry.validate_tool_args(str(pending.get("tool")), merged)
         target_arg = pending.get("target_arg")
-        if kind == "confirm" and target_arg and not params.get(target_arg):
-            raise BadRequestError("请选择目标资源", details={"kind": kind})
+        if kind == AgentPendingKind.CONFIRM and target_arg and not params.get(target_arg):
+            raise BadRequestError(
+                "请选择目标资源", details={"kind": AgentPendingKind.CONFIRM.value}
+            )
 
     background_tasks.add_task(
         worker.resume_agent,

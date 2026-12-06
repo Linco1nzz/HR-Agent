@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from app.core.exceptions import AgentToolFailedError
-from app.services.agent import registry, tools
+from app.services.agent import registry, tool_resources, tools
 from app.services.agent.resources import ResourceRef
 
 
@@ -78,8 +78,8 @@ async def _call_resolve(
     recent: list[dict[str, Any]] | None = None,
     limit: int = 8,
 ) -> tools.ToolResult:
-    monkeypatch.setattr(tools, "get_adapter", lambda resource: adapter)
-    return await tools._resolve_resource(
+    monkeypatch.setattr(tool_resources, "get_adapter", lambda resource: adapter)
+    return await tool_resources.resolve_resource(
         None,  # type: ignore[arg-type]
         _resolve_params(keyword=keyword, scope=scope, limit=limit),
         user_id=uuid4(),
@@ -167,13 +167,13 @@ async def test_collect_edit_returns_form_pending(
 ) -> None:
     """确定修改内容：返回可编辑字段、当前值与建议字段。"""
     adapter = FakeAdapter()
-    monkeypatch.setattr(tools, "get_adapter", lambda resource: adapter)
+    monkeypatch.setattr(tool_resources, "get_adapter", lambda resource: adapter)
     params = registry.validate_tool_args(
         "collect_edit",
         {"resource": "jd", "resource_id": str(uuid4()), "field": "location"},
     )
 
-    result = await tools._collect_edit(
+    result = await tool_resources.collect_edit(
         None,  # type: ignore[arg-type]
         params,
         user_id=uuid4(),
@@ -194,9 +194,9 @@ async def test_rewrite_builds_save_step_with_diff(
 ) -> None:
     """改写结果不落库，追加 edit 步骤并带字段 diff。"""
     adapter = FakeAdapter()
-    monkeypatch.setattr(tools, "get_adapter", lambda resource: adapter)
+    monkeypatch.setattr(tool_resources, "get_adapter", lambda resource: adapter)
     monkeypatch.setattr(
-        tools.llm,
+        tool_resources.llm,
         "build_llm",
         lambda **_: FakeLLM(
             json.dumps(
@@ -209,7 +209,7 @@ async def test_rewrite_builds_save_step_with_diff(
         ),
     )
 
-    result = await tools._rewrite_resource(
+    result = await tool_resources.rewrite_resource(
         None,  # type: ignore[arg-type]
         _rewrite_params(),
         user_id=uuid4(),
@@ -230,15 +230,15 @@ async def test_rewrite_builds_save_step_with_diff(
 async def test_rewrite_without_change_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     """改写结果与原文完全一致时拒绝追加保存步骤。"""
     adapter = FakeAdapter()
-    monkeypatch.setattr(tools, "get_adapter", lambda resource: adapter)
+    monkeypatch.setattr(tool_resources, "get_adapter", lambda resource: adapter)
     monkeypatch.setattr(
-        tools.llm,
+        tool_resources.llm,
         "build_llm",
         lambda **_: FakeLLM(json.dumps({"content": "工作地点：长沙\n职位描述正文", "fields": {}})),
     )
 
     with pytest.raises(AgentToolFailedError):
-        await tools._rewrite_resource(
+        await tool_resources.rewrite_resource(
             None,  # type: ignore[arg-type]
             _rewrite_params(),
             user_id=uuid4(),

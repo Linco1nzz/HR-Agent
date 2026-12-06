@@ -31,6 +31,7 @@ from app.schemas.scoring_criteria import (
 )
 from app.services import dify_service, jd_service
 from app.services.streaming import ChatflowResult, stream_chatflow
+from app.services.text import strip_markdown
 
 logger = get_logger(__name__)
 
@@ -179,7 +180,7 @@ async def update_scoring_criteria(
 # ---------------------------------------------------------------------------
 def to_list_item(record: ScoringCriteria) -> ScoringCriteriaListItem:
     """把 ORM 记录转换为列表项，并生成去格式 / 去换行的正文摘要。"""
-    preview = jd_service.strip_markdown(record.content)
+    preview = strip_markdown(record.content)
     # 正文通常以标题开头，列表里已经展示过标题，避免摘要重复
     if preview.startswith(record.title):
         preview = preview[len(record.title) :].lstrip(" -—:：")
