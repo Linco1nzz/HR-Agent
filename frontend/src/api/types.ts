@@ -742,3 +742,131 @@ export interface AgentTaskEndEvent {
   status: AgentTaskStatus
   error: string | null
 }
+
+/** 题型（app/schemas/exam.py）。 */
+export type ExamQuestionType =
+  | 'single_choice'
+  | 'multiple_choice'
+  | 'true_false'
+  | 'short_answer'
+
+/** 一种题型的数量与单题分值。 */
+export interface ExamQuestionConfig {
+  type: ExamQuestionType
+  count: number
+  score: number
+}
+
+/** 选择题选项。 */
+export interface ExamOption {
+  key: string
+  text: string
+}
+
+/** 生成 / 编辑中的一道题。 */
+export interface ExamQuestionDraft {
+  question_type: ExamQuestionType
+  question_text: string
+  options: ExamOption[]
+  correct_answer: string
+  score: number
+  explanation: string
+}
+
+/** 已保存的一道题。 */
+export interface ExamQuestion extends ExamQuestionDraft {
+  id: string
+  order_index: number
+}
+
+/** 出题依据文档摘要。 */
+export interface ExamKnowledgeFile {
+  id: string
+  name: string
+}
+
+/** POST /exams/generate/stream 的入参。 */
+export interface ExamGeneratePayload {
+  title: string
+  subject: string
+  description?: string | null
+  difficulty: string
+  duration: number
+  total_score: number
+  question_config: ExamQuestionConfig[]
+  special_requirements?: string | null
+  document_ids: string[]
+}
+
+/** 流式生成 done 事件。 */
+export interface ExamGenerateResult {
+  content: string
+  questions: ExamQuestionDraft[]
+  warnings: string[]
+  knowledge_files: ExamKnowledgeFile[]
+  conversation_id: string
+  usage?: Record<string, unknown> | null
+}
+
+/** 保存试卷的入参。 */
+export interface ExamCreatePayload {
+  title: string
+  subject: string
+  description?: string | null
+  difficulty: string
+  duration: number
+  total_score: number
+  question_config: ExamQuestionConfig[]
+  knowledge_files: ExamKnowledgeFile[]
+  special_requirements?: string | null
+  content?: string | null
+  questions: ExamQuestionDraft[]
+}
+
+/** 更新试卷的入参。 */
+export type ExamUpdatePayload = Partial<ExamCreatePayload>
+
+/** 试卷列表项。 */
+export interface ExamListItem {
+  id: string
+  title: string
+  subject: string
+  difficulty: string
+  duration: number
+  total_score: number
+  question_count: number
+  is_shared: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface ExamListResponse {
+  items: ExamListItem[]
+  total: number
+  page: number
+  page_size: number
+}
+
+/** 试卷详情。 */
+export interface ExamDetail {
+  id: string
+  title: string
+  subject: string
+  description: string | null
+  difficulty: string
+  duration: number
+  total_score: number
+  question_config: ExamQuestionConfig[]
+  question_counts: Record<string, number>
+  knowledge_files: ExamKnowledgeFile[]
+  special_requirements: string | null
+  content: string | null
+  is_shared: boolean
+  questions: ExamQuestion[]
+  created_at: string
+  updated_at: string
+}
+
+export interface ExamShareResponse {
+  share_token: string
+}

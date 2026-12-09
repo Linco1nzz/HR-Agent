@@ -21,6 +21,7 @@
 from app.db.models.agent_task import AgentTask
 from app.db.models.conversation import Conversation, Message
 from app.db.models.document import Document
+from app.db.models.exam import Exam, Question
 from app.db.models.interview_plan import InterviewPlan
 from app.db.models.job_description import JobDescription
 from app.db.models.knowledge_base import KnowledgeBase
@@ -32,10 +33,12 @@ __all__ = [
     "AgentTask",
     "Conversation",
     "Document",
+    "Exam",
     "InterviewPlan",
     "JobDescription",
     "KnowledgeBase",
     "Message",
+    "Question",
     "ResumeEvaluation",
     "Role",
     "ScoringCriteria",

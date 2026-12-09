@@ -22,6 +22,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '登录', requiresAuth: false },
   },
   {
+    path: '/exams/shared/:token',
+    name: 'exam-shared',
+    component: () => import('@/views/ExamShareView.vue'),
+    meta: { title: '共享试卷', requiresAuth: false },
+  },
+  {
     path: '/',
     component: () => import('@/layouts/DefaultLayout.vue'),
     meta: { requiresAuth: true },
@@ -53,6 +59,24 @@ const routes: RouteRecordRaw[] = [
         name: 'resumes',
         component: () => import('@/views/ResumeView.vue'),
         meta: { title: '简历筛选', requiresAuth: true },
+      },
+      {
+        path: 'exams',
+        name: 'exams',
+        component: () => import('@/views/ExamListView.vue'),
+        meta: { title: '试卷管理', requiresAuth: true },
+      },
+      {
+        path: 'exams/new',
+        name: 'exam-new',
+        component: () => import('@/views/ExamEditorView.vue'),
+        meta: { title: '生成试卷', requiresAuth: true },
+      },
+      {
+        path: 'exams/:id',
+        name: 'exam-edit',
+        component: () => import('@/views/ExamEditorView.vue'),
+        meta: { title: '编辑试卷', requiresAuth: true },
       },
       {
         path: 'knowledge-bases',

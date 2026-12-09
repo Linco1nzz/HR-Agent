@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     auth,
     conversations,
     documents,
+    exams,
     health,
     interview_plans,
     jds,
@@ -27,6 +28,7 @@ api_router.include_router(jds.router)
 api_router.include_router(scoring_criteria.router)
 api_router.include_router(resume_evaluations.router)
 api_router.include_router(interview_plans.router)
+api_router.include_router(exams.router)
 api_router.include_router(knowledge_bases.router)
 api_router.include_router(documents.router)
 api_router.include_router(conversations.router)

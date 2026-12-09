@@ -11,6 +11,7 @@ import {
   House,
   MagicStick,
   SwitchButton,
+  Tickets,
   UserFilled,
 } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -141,6 +142,10 @@ onBeforeUnmount(() => {
           <el-menu-item index="/resumes">
             <el-icon><UserFilled /></el-icon>
             <template #title>简历筛选</template>
+          </el-menu-item>
+          <el-menu-item index="/exams">
+            <el-icon><Tickets /></el-icon>
+            <template #title>试卷管理</template>
           </el-menu-item>
           <el-menu-item index="/knowledge-bases">
             <el-icon><Collection /></el-icon>

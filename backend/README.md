@@ -452,6 +452,37 @@ curl -X POST http://127.0.0.1:18080/api/v1/resume-evaluations/upload \
 - 导出默认生成 Word（`.docx`），也支持 Markdown（`.md`）；文件名包含候选人
   姓名与日期，中文文件名通过 `Content-Disposition` 的 `filename*` 编码。
 
+## 试卷生成
+
+试卷生成保存于 `exams` / `questions` 两张表：一份试卷包含配置（题型 / 数量 /
+分值 / 出题文档）和按顺序排列的题目，删除试卷时由 ORM 级联删除题目（不建数据库
+外键，沿用项目约定）。出题依据只保存文档 ID 与名称，正文不重复入库。
+
+| 方法 | 路径 | 说明 | 需要登录 |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/exams/generate/stream` | 按配置和文档流式生成试卷（SSE），**不落库** | 是 |
+| `GET` | `/api/v1/exams` | 当前用户试卷分页列表，支持 `keyword` / `difficulty` | 是 |
+| `POST` | `/api/v1/exams` | 保存编辑后的试卷与题目 | 是 |
+| `GET` | `/api/v1/exams/{id}` | 试卷详情（配置 + 题目） | 是 |
+| `PATCH` | `/api/v1/exams/{id}` | 更新配置；传 `questions` 时整体替换题目 | 是 |
+| `DELETE` | `/api/v1/exams/{id}` | 软删除，分享链接同步失效 | 是 |
+| `POST` | `/api/v1/exams/{id}/share` | 生成公开只读 token | 是 |
+| `DELETE` | `/api/v1/exams/{id}/share` | 撤销分享 | 是 |
+| `GET` | `/api/v1/exams/shared/{token}` | 公开只读查看分享试卷 | 否 |
+
+- 调用 Dify Chatflow type=5：`query` 为试卷配置，`inputs.fileContent` 为选中文档
+  正文拼接（上限 50k，超限直接 422，不静默截断）；只能选择 `processed` 文档。
+- Dify 当前输出为管道格式，每题一行：
+  `***题干|单选|选项A;选项B|答案文本|5.00|解析`。后端 `exam_parser` 逐行解析，
+  选择题答案映射回 `A/B/C`，判断题归一为 `正确/错误`，简答题保留原文。
+- 流式事件与其它生成接口一致：`start` / `delta`（原始文本增量）/ `done`
+  （`content`、规范化 `questions`、`warnings`、`knowledge_files`）/ `error`；
+  前端按换行缓冲，每闭合一行就加入实时预览，`done` 作为最终结果。
+- 保存时校验：题型配置总分、题目实际总分、各题型数量三者一致；任一不满足返回 422。
+  前端只填写“试卷总分”和“题型数量”，每题分值自动按 `总分 / 题目总数` 计算，
+  不再手工配置。
+- 列表 / 详情 / 编辑 / 删除仅创建人可用；分享链接公开只读、默认不过期，可撤销。
+
 ## 知识库
 
 知识库的业务数据存于 `knowledge_bases`、`documents` 两张表：一个知识库可以挂多份
