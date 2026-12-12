@@ -466,6 +466,7 @@ curl -X POST http://127.0.0.1:18080/api/v1/resume-evaluations/upload \
 | `POST` | `/api/v1/exams` | 保存编辑后的试卷与题目 | 是 |
 | `GET` | `/api/v1/exams/{id}` | 试卷详情（配置 + 题目） | 是 |
 | `GET` | `/api/v1/exams/{id}/results` | 创建人查看公开作答记录 | 是 |
+| `GET` | `/api/v1/exams/{id}/results/{result_id}` | 创建人查看某次作答详情（答案 / 逐题得分 / 解析） | 是 |
 | `PATCH` | `/api/v1/exams/{id}` | 更新配置；传 `questions` 时整体替换题目 | 是 |
 | `DELETE` | `/api/v1/exams/{id}` | 软删除，分享链接同步失效 | 是 |
 | `POST` | `/api/v1/exams/{id}/share` | 生成公开作答 token | 是 |

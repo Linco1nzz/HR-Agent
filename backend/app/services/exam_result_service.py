@@ -17,7 +17,7 @@ import httpx
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AppException, UnprocessableEntityError
+from app.core.exceptions import AppException, NotFoundError, UnprocessableEntityError
 from app.core.logging import get_logger
 from app.db.models import Exam, ExamResult, Question, User
 from app.schemas.ai import ChatRequest, WorkflowType
@@ -188,6 +188,26 @@ def _parse_grading_scores(answer: str, expected: int) -> list[float] | None:
     if scores is None:
         scores = [float(item) for item in _NUMBER.findall(text)]
     return scores if len(scores) == expected else None
+
+
+async def get_exam_result(
+    db: AsyncSession,
+    exam_id: UUID,
+    result_id: UUID,
+    *,
+    user: User,
+) -> ExamResult:
+    """创建人查看某次作答的完整详情。"""
+    await exam_service.get_exam(db, exam_id, user=user)
+    stmt = select(ExamResult).where(
+        ExamResult.id == result_id,
+        ExamResult.exam_id == exam_id,
+        ExamResult.is_active.is_(True),
+    )
+    record = await db.scalar(stmt)
+    if record is None:
+        raise NotFoundError("作答记录不存在")
+    return record
 
 
 async def list_exam_results(

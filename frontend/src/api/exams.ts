@@ -46,6 +46,15 @@ export async function listExamResults(id: string): Promise<ExamResultListItem[]>
   return data
 }
 
+/** 创建人查看某次作答详情。 */
+export async function getExamResult(
+  examId: string,
+  resultId: string,
+): Promise<ExamSubmitResult> {
+  const { data } = await http.get<ExamSubmitResult>(`/exams/${examId}/results/${resultId}`)
+  return data
+}
+
 export async function getSharedExam(token: string): Promise<ExamPublicDetail> {
   const { data } = await http.get<ExamPublicDetail>(`/exams/shared/${token}`)
   return data

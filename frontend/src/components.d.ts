@@ -61,6 +61,7 @@ declare module 'vue' {
     ElTabs: typeof import('element-plus/es')['ElTabs']
     ElTag: typeof import('element-plus/es')['ElTag']
     ElUpload: typeof import('element-plus/es')['ElUpload']
+    ExamResultDrawer: typeof import('./components/ExamResultDrawer.vue')['default']
     InterviewPlanPanel: typeof import('./components/InterviewPlanPanel.vue')['default']
     JdEditorDrawer: typeof import('./components/JdEditorDrawer.vue')['default']
     JdMarkdown: typeof import('./components/JdMarkdown.vue')['default']

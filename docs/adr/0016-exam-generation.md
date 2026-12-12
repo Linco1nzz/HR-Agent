@@ -43,7 +43,9 @@ Status: Accepted (2026-12-07)
   得分；后端按题型分值截断后保存 `ExamResult` 并返回总分、逐题对错、正确答案
   与解析。Dify 调用失败或返回分数数量与题目数不一致时回退本地精确判分，
   保证提交不因外部服务不可用而失败。`ExamResult` 保存试卷快照、考生答案与判分，
-  避免试卷后续编辑导致历史结果无法回看。
+  避免试卷后续编辑导致历史结果无法回看。创建人可在作答记录中查看
+  `GET /exams/{id}/results/{result_id}` 的完整详情：选项、考生答案、逐题得分、
+  正确答案与解析。
 - **数据模型**：`Exam` / `Question` / `ExamResult` 继承 `BaseModel`；按仓库约定
   不建数据库外键，`Question.exam_id` / `ExamResult.exam_id` 建索引，ORM 用
   `primaryjoin` + `cascade="all, delete-orphan"` 维护级联；`question_config` 保存

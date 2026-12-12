@@ -194,6 +194,24 @@ async def list_exam_results(
 
 
 @router.get(
+    "/{exam_id}/results/{result_id}",
+    response_model=ExamSubmitResponse,
+    summary="查看作答详情",
+    description="仅创建人可查看；返回考生答案、逐题得分、正确答案与解析。",
+    responses=_EXAM_ERROR_RESPONSES,
+)
+async def get_exam_result(
+    exam_id: UUID,
+    result_id: UUID,
+    current_user: CurrentUser,
+    db: AsyncSession = Depends(get_db),
+) -> ExamSubmitResponse:
+    """查看某次作答的完整结果。"""
+    record = await exam_result_service.get_exam_result(db, exam_id, result_id, user=current_user)
+    return exam_result_service.to_submit_response(record)
+
+
+@router.get(
     "/{exam_id}",
     response_model=ExamRead,
     summary="获取试卷详情",

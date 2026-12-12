@@ -8,6 +8,7 @@ import {
   createExam,
   deleteExam,
   getExam,
+  getExamResult,
   listExamResults,
   listExams,
   previewExamConfig,
@@ -26,8 +27,10 @@ import type {
   ExamQuestionConfigInput,
   ExamQuestionDraft,
   ExamResultListItem,
+  ExamSubmitResult,
   KnowledgeDocumentListItem,
 } from '@/api/types'
+import ExamResultDrawer from '@/components/ExamResultDrawer.vue'
 import {
   QUESTION_TYPE_OPTIONS,
   takeCompleteQuestions,
@@ -61,10 +64,13 @@ const listPageSize = ref(10)
 const listLoading = ref(false)
 const listKeyword = ref('')
 const listDifficulty = ref('')
-const activeTab = ref<'config' | 'questions' | 'results' | 'raw'>('config')
+const activeTab = ref<'config' | 'questions' | 'results'>('config')
 const questionView = ref<'edit' | 'preview'>('edit')
 const resultList = ref<ExamResultListItem[]>([])
 const resultsLoading = ref(false)
+const resultDetail = ref<ExamSubmitResult | null>(null)
+const resultDetailVisible = ref(false)
+const resultDetailLoading = ref(false)
 
 const DIFFICULTIES = ['简单', '中等', '困难']
 
@@ -224,6 +230,21 @@ async function loadResults(): Promise<void> {
     ElMessage.error(error instanceof Error ? error.message : '作答记录加载失败')
   } finally {
     resultsLoading.value = false
+  }
+}
+
+async function openResultDetail(row: ExamResultListItem): Promise<void> {
+  if (!savedId.value) return
+  resultDetail.value = null
+  resultDetailVisible.value = true
+  resultDetailLoading.value = true
+  try {
+    resultDetail.value = await getExamResult(savedId.value, row.id)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '作答详情加载失败')
+    resultDetailVisible.value = false
+  } finally {
+    resultDetailLoading.value = false
   }
 }
 
@@ -771,14 +792,17 @@ onMounted(async () => {
                 <div v-if="questionConfig.length" class="type-list">
                   <div v-for="(row, index) in questionConfig" :key="index" class="type-row">
                     <span class="type-row__index">{{ String(index + 1).padStart(2, '0') }}</span>
-                    <el-select v-model="row.type" class="type-row__select" size="default">
-                      <el-option
-                        v-for="item in QUESTION_TYPE_OPTIONS"
-                        :key="item.value"
-                        :label="item.label"
-                        :value="item.value"
-                      />
-                    </el-select>
+                    <div class="type-row__field">
+                      <span>题型</span>
+                      <el-select v-model="row.type" class="type-row__select" size="default">
+                        <el-option
+                          v-for="item in QUESTION_TYPE_OPTIONS"
+                          :key="item.value"
+                          :label="item.label"
+                          :value="item.value"
+                        />
+                      </el-select>
+                    </div>
                     <div class="type-row__field">
                       <span>数量</span>
                       <el-input-number
@@ -787,15 +811,16 @@ onMounted(async () => {
                         :max="100"
                         controls-position="right"
                         size="default"
+                        class="type-row__count"
                       />
                     </div>
-                    <div class="type-row__metric">
-                      <span>每题</span>
-                      <strong>{{ nominalScore(row.type) }} 分</strong>
+                    <div class="type-row__field">
+                      <span>每题分值</span>
+                      <strong class="type-row__value">{{ nominalScore(row.type) }} 分</strong>
                     </div>
-                    <div class="type-row__metric">
+                    <div class="type-row__field">
                       <span>题型总分</span>
-                      <strong>{{ typeTotal(row.type) }} 分</strong>
+                      <strong class="type-row__value">{{ typeTotal(row.type) }} 分</strong>
                     </div>
                     <el-button
                       class="type-row__remove"
@@ -1050,17 +1075,17 @@ onMounted(async () => {
                       </el-tag>
                     </template>
                   </el-table-column>
+                  <el-table-column label="操作" width="110" fixed="right">
+                    <template #default="{ row }">
+                      <el-button link type="primary" @click="openResultDetail(row as ExamResultListItem)">
+                        查看详情
+                      </el-button>
+                    </template>
+                  </el-table-column>
                   <template #empty>
                     <el-empty description="还没有人提交作答" :image-size="70" />
                   </template>
                 </el-table>
-              </el-card>
-            </el-tab-pane>
-
-            <el-tab-pane v-if="rawContent" label="原始输出" name="raw">
-              <el-card shadow="never" class="exam-editor__card">
-                <template #header>Dify 原始输出</template>
-                <pre class="exam-editor__raw">{{ rawContent }}</pre>
               </el-card>
             </el-tab-pane>
           </el-tabs>
@@ -1078,6 +1103,12 @@ onMounted(async () => {
         <el-button type="primary" @click="copyShareUrl">复制链接</el-button>
       </template>
     </el-dialog>
+
+    <ExamResultDrawer
+      v-model="resultDetailVisible"
+      :result="resultDetail"
+      :loading="resultDetailLoading"
+    />
   </section>
 </template>
 
@@ -1334,16 +1365,6 @@ onMounted(async () => {
   margin-bottom: 12px;
 }
 
-.exam-editor__raw {
-  margin: 0;
-  max-height: 320px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 12px;
-  color: #475569;
-}
-
 .panel-head {
   display: flex;
   align-items: center;
@@ -1374,10 +1395,17 @@ onMounted(async () => {
 }
 
 .type-row {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 12px 14px;
+  display: grid;
+  grid-template-columns:
+    34px
+    minmax(130px, 1.2fr)
+    minmax(110px, 0.8fr)
+    minmax(88px, 0.7fr)
+    minmax(88px, 0.7fr)
+    32px;
+  gap: 14px;
+  align-items: end;
+  padding: 12px 16px;
   background: #f8fafc;
   border: 1px solid #e5eaf2;
   border-radius: 12px;
@@ -1385,10 +1413,10 @@ onMounted(async () => {
 
 .type-row__index {
   display: grid;
-  flex: none;
   place-items: center;
   width: 28px;
   height: 28px;
+  margin-bottom: 2px;
   font-size: 11px;
   font-weight: 700;
   color: #2563eb;
@@ -1396,47 +1424,42 @@ onMounted(async () => {
   border-radius: 9px;
 }
 
-.type-row__select {
-  width: 120px;
-}
-
 .type-row__field {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
+  min-width: 0;
 }
 
-.type-row__field span,
-.type-row__metric span {
+.type-row__field > span {
   font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
   color: #94a3b8;
 }
 
-.type-row__field :deep(.el-input-number) {
-  width: 100px;
+.type-row__select,
+.type-row__count {
+  width: 100%;
 }
 
-.type-row__metric {
+.type-row__value {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 64px;
-}
-
-.type-row__metric strong {
+  align-items: center;
+  height: 32px;
   font-size: 13px;
   font-weight: 650;
   color: #0f172a;
 }
 
 .type-row__remove {
-  margin-left: auto;
+  align-self: center;
 }
 
 .type-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 28px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
   padding-top: 14px;
   margin-top: 14px;
   border-top: 1px dashed #e5eaf2;
@@ -1714,8 +1737,17 @@ onMounted(async () => {
     grid-template-columns: 1fr;
   }
 
+  .type-list {
+    overflow-x: auto;
+  }
+
   .type-row {
-    flex-wrap: wrap;
+    min-width: 640px;
+  }
+
+  .type-summary {
+    grid-template-columns: 1fr;
+    gap: 10px;
   }
 }
 </style>
