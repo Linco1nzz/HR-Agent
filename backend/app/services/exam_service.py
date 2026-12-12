@@ -17,16 +17,28 @@ from app.db.models import Exam, Question, User
 from app.schemas.exam import (
     ExamCreate,
     ExamListItem,
+    ExamPublicQuestion,
+    ExamPublicRead,
     ExamQuestionConfig,
-    ExamQuestionDraft,
+    ExamQuestionConfigInput,
+    ExamQuestionInput,
     ExamQuestionRead,
     ExamRead,
     ExamUpdate,
+    QuestionType,
     question_counts_from_config,
-    validate_exam_total,
 )
+from app.services.exam_score_allocator import ScoreAllocation, allocate_question_scores
 
 logger = get_logger(__name__)
+
+
+def preview_allocation(
+    total_score: int,
+    config: list[ExamQuestionConfigInput],
+) -> ScoreAllocation:
+    """计算分值分配预览；配置非法时抛 422。"""
+    return _allocate(config, total_score)
 
 
 async def list_exams(
@@ -86,8 +98,9 @@ async def get_shared_exam(db: AsyncSession, share_token: str) -> Exam:
 
 
 async def create_exam(db: AsyncSession, payload: ExamCreate, *, user: User) -> Exam:
-    """保存试卷与全部题目。"""
-    _validate_total(payload.question_config, payload.questions, payload.total_score)
+    """保存试卷与全部题目；分值由后端分配，忽略客户端传值。"""
+    allocation = _allocate(payload.question_config, payload.total_score)
+    _validate_question_structure(allocation, payload.questions)
     record = Exam(
         title=payload.title,
         subject=payload.subject,
@@ -95,7 +108,7 @@ async def create_exam(db: AsyncSession, payload: ExamCreate, *, user: User) -> E
         difficulty=payload.difficulty,
         duration=payload.duration,
         total_score=payload.total_score,
-        question_config=[item.model_dump(mode="json") for item in payload.question_config],
+        question_config=_dump_config(payload.question_config, allocation),
         question_counts=question_counts_from_config(payload.question_config),
         knowledge_files=_dump_knowledge_files(payload.knowledge_files),
         special_requirements=payload.special_requirements,
@@ -103,9 +116,7 @@ async def create_exam(db: AsyncSession, payload: ExamCreate, *, user: User) -> E
         created_by=user.id,
         updated_by=user.id,
     )
-    record.questions = [
-        _build_question(question, index) for index, question in enumerate(payload.questions)
-    ]
+    record.questions = _build_questions(payload.questions, allocation)
     db.add(record)
     await db.commit()
     await db.refresh(record)
@@ -121,24 +132,31 @@ async def update_exam(
     *,
     user: User,
 ) -> Exam:
-    """更新试卷；传 ``questions`` 时整体替换题目。"""
+    """更新试卷；传 ``questions`` 时整体替换题目，所有分值重新分配。"""
     record = await get_exam(db, exam_id, user=user)
     data = payload.model_dump(exclude_unset=True)
 
     config = (
         payload.question_config
         if payload.question_config is not None
-        else [ExamQuestionConfig.model_validate(item) for item in record.question_config or []]
+        else [
+            ExamQuestionConfigInput(type=item["type"], count=item["count"])
+            for item in record.question_config or []
+        ]
     )
     if not config:
         raise UnprocessableEntityError("题型配置不能为空")
+    total_score = (
+        payload.total_score if payload.total_score is not None else int(record.total_score)
+    )
+    allocation = _allocate(config, total_score)
+
     questions = (
         payload.questions
         if payload.questions is not None
-        else [ExamQuestionDraft.model_validate(question) for question in record.questions]
+        else [_question_input_from_orm(question) for question in record.questions]
     )
-    total_score = payload.total_score if payload.total_score is not None else record.total_score
-    _validate_total(config, questions, total_score)
+    _validate_question_structure(allocation, questions)
 
     for field in (
         "title",
@@ -152,13 +170,9 @@ async def update_exam(
     ):
         if field in data:
             setattr(record, field, data[field])
-    if payload.question_config is not None:
-        record.question_config = [item.model_dump(mode="json") for item in config]
-        record.question_counts = question_counts_from_config(config)
-    if payload.questions is not None:
-        record.questions = [
-            _build_question(question, index) for index, question in enumerate(questions)
-        ]
+    record.question_config = _dump_config(config, allocation)
+    record.question_counts = question_counts_from_config(config)
+    record.questions = _build_questions(questions, allocation)
     if payload.knowledge_files is not None:
         record.knowledge_files = _dump_knowledge_files(payload.knowledge_files)
     record.updated_by = user.id
@@ -220,9 +234,40 @@ def to_list_item(record: Exam) -> ExamListItem:
     )
 
 
+def to_public_read(record: Exam) -> ExamPublicRead:
+    """ORM 试卷 → 公开作答详情（不包含答案与解析）。"""
+    return ExamPublicRead(
+        id=record.id,
+        title=record.title,
+        subject=record.subject,
+        description=record.description,
+        difficulty=record.difficulty,
+        duration=record.duration,
+        total_score=int(round(record.total_score)),
+        questions=[
+            ExamPublicQuestion(
+                id=question.id,
+                question_type=QuestionType(question.question_type),
+                question_text=question.question_text,
+                options=question.options or [],
+                score=int(round(question.score)),
+                order_index=question.order_index,
+            )
+            for question in record.questions
+        ],
+    )
+
+
 def to_read(record: Exam) -> ExamRead:
     """ORM 试卷 → 详情。"""
-    config = [ExamQuestionConfig.model_validate(item) for item in record.question_config or []]
+    config = [
+        ExamQuestionConfig(
+            type=QuestionType(item["type"]),
+            count=int(item["count"]),
+            score=int(round(float(item.get("score", 0)))),
+        )
+        for item in record.question_config or []
+    ]
     return ExamRead(
         id=record.id,
         title=record.title,
@@ -230,7 +275,7 @@ def to_read(record: Exam) -> ExamRead:
         description=record.description,
         difficulty=record.difficulty,
         duration=record.duration,
-        total_score=record.total_score,
+        total_score=int(round(record.total_score)),
         question_config=config,
         question_counts=record.question_counts or question_counts_from_config(config),
         knowledge_files=[
@@ -245,37 +290,83 @@ def to_read(record: Exam) -> ExamRead:
     )
 
 
-def _build_question(question: ExamQuestionDraft, index: int) -> Question:
+def _build_question(question: ExamQuestionInput, index: int, score: int) -> Question:
     return Question(
         question_type=question.question_type.value,
         question_text=question.question_text,
         options=[option.model_dump(mode="json") for option in question.options] or None,
         correct_answer=question.correct_answer,
-        score=question.score,
+        score=score,
         order_index=index + 1,
         explanation=question.explanation,
     )
 
 
-def _validate_total(
-    config: list[ExamQuestionConfig],
-    questions: list[ExamQuestionDraft] | list[Question],
-    total_score: float,
-) -> None:
-    normalized = [
-        (
-            question
-            if isinstance(question, ExamQuestionDraft)
-            else ExamQuestionDraft.model_validate(question)
-        )
-        for question in questions
+def _build_questions(
+    questions: list[ExamQuestionInput],
+    allocation: ScoreAllocation,
+) -> list[Question]:
+    """按题型顺序取分配队列，给每道题写入后端分值。"""
+    cursors: dict[str, int] = {}
+    built: list[Question] = []
+    for index, question in enumerate(questions):
+        queue = allocation.queues.get(question.question_type.value) or []
+        cursor = cursors.get(question.question_type.value, 0)
+        score = queue[min(cursor, len(queue) - 1)] if queue else 0
+        cursors[question.question_type.value] = cursor + 1
+        built.append(_build_question(question, index, score))
+    return built
+
+
+def _question_input_from_orm(question: Question) -> ExamQuestionInput:
+    return ExamQuestionInput(
+        question_type=QuestionType(question.question_type),
+        question_text=question.question_text,
+        options=question.options or [],
+        correct_answer=question.correct_answer,
+        explanation=question.explanation,
+    )
+
+
+def _dump_config(
+    config: list[ExamQuestionConfigInput],
+    allocation: ScoreAllocation,
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "type": item.type.value,
+            "count": item.count,
+            "score": allocation.nominal[item.type.value],
+        }
+        for item in config
     ]
+
+
+def _allocate(
+    config: list[ExamQuestionConfigInput],
+    total_score: int,
+) -> ScoreAllocation:
     try:
-        validate_exam_total(config, normalized, total_score)
+        return allocate_question_scores(config, total_score)
     except ValueError as exc:
         raise UnprocessableEntityError(str(exc)) from exc
-    if not normalized:
-        raise UnprocessableEntityError("试卷至少需要一道题")
+
+
+def _validate_question_structure(
+    allocation: ScoreAllocation,
+    questions: list[ExamQuestionInput],
+) -> None:
+    if len(questions) != allocation.question_count:
+        raise UnprocessableEntityError(
+            f"题目数量为 {len(questions)}，与配置的 {allocation.question_count} 道不一致"
+        )
+    actual: dict[str, int] = {}
+    for question in questions:
+        key = question.question_type.value
+        actual[key] = actual.get(key, 0) + 1
+    expected = {key: len(queue) for key, queue in allocation.queues.items()}
+    if actual != expected:
+        raise UnprocessableEntityError("各题型题目数量与题型配置不一致")
 
 
 def _dump_knowledge_files(files: list[Any]) -> list[dict[str, str]]:

@@ -461,27 +461,47 @@ curl -X POST http://127.0.0.1:18080/api/v1/resume-evaluations/upload \
 | 方法 | 路径 | 说明 | 需要登录 |
 | --- | --- | --- | --- |
 | `POST` | `/api/v1/exams/generate/stream` | 按配置和文档流式生成试卷（SSE），**不落库** | 是 |
+| `POST` | `/api/v1/exams/config/preview` | 后端计算分值分配预览（每题整数分值 / 题型总分） | 是 |
 | `GET` | `/api/v1/exams` | 当前用户试卷分页列表，支持 `keyword` / `difficulty` | 是 |
 | `POST` | `/api/v1/exams` | 保存编辑后的试卷与题目 | 是 |
 | `GET` | `/api/v1/exams/{id}` | 试卷详情（配置 + 题目） | 是 |
+| `GET` | `/api/v1/exams/{id}/results` | 创建人查看公开作答记录 | 是 |
 | `PATCH` | `/api/v1/exams/{id}` | 更新配置；传 `questions` 时整体替换题目 | 是 |
 | `DELETE` | `/api/v1/exams/{id}` | 软删除，分享链接同步失效 | 是 |
-| `POST` | `/api/v1/exams/{id}/share` | 生成公开只读 token | 是 |
+| `POST` | `/api/v1/exams/{id}/share` | 生成公开作答 token | 是 |
 | `DELETE` | `/api/v1/exams/{id}/share` | 撤销分享 | 是 |
-| `GET` | `/api/v1/exams/shared/{token}` | 公开只读查看分享试卷 | 否 |
+| `GET` | `/api/v1/exams/shared/{token}` | 公开获取作答试卷（不含答案 / 解析） | 否 |
+| `POST` | `/api/v1/exams/shared/{token}/submit` | 公开提交答案，自动判分并保存考试结果 | 否 |
 
 - 调用 Dify Chatflow type=5：`query` 为试卷配置，`inputs.fileContent` 为选中文档
   正文拼接（上限 50k，超限直接 422，不静默截断）；只能选择 `processed` 文档。
 - Dify 当前输出为管道格式，每题一行：
   `***题干|单选|选项A;选项B|答案文本|5.00|解析`。后端 `exam_parser` 逐行解析，
-  选择题答案映射回 `A/B/C`，判断题归一为 `正确/错误`，简答题保留原文。
+  选择题答案映射回 `A/B/C`，判断题归一为 `正确/错误`，简答题保留原文；
+  解析器容错缺 `***`、序号 / Markdown、折行、解析含 `|`、全角竖线、题型别名、
+  分值缺失，以及判断题多一个空字段（`判断|正确;错误||正确|3.00|解析`）；
+  无法解析的行会带原始内容写入 `warnings`。
+- 生成 `query` 会追加严格的格式约束（每行 6 字段、字段内不要出现 `|` 或换行、
+  题型只写单选 / 多选 / 判断 / 简答、不要序号或代码块），减少 Dify 输出漂移。
 - 流式事件与其它生成接口一致：`start` / `delta`（原始文本增量）/ `done`
   （`content`、规范化 `questions`、`warnings`、`knowledge_files`）/ `error`；
   前端按换行缓冲，每闭合一行就加入实时预览，`done` 作为最终结果。
-- 保存时校验：题型配置总分、题目实际总分、各题型数量三者一致；任一不满足返回 422。
-  前端只填写“试卷总分”和“题型数量”，每题分值自动按 `总分 / 题目总数` 计算，
-  不再手工配置。
-- 列表 / 详情 / 编辑 / 删除仅创建人可用；分享链接公开只读、默认不过期，可撤销。
+- 分值分配由后端 `exam_score_allocator` 统一负责，请求的 `question_config`
+  只含 `type + count`，不含 `score`；前端通过 `config/preview` 获取分配结果
+  仅用于展示。算法为加权 + 最大余数法（整数分）：先按题型权重（单选 1 /
+  多选 2 / 判断 1 / 简答 3）把总分分给各题型，再在题型内平分、余数逐题补 1，
+  保证整数、合计精确等于总分、同题型最多相差 1 分。
+- 生成时后端把分配结果写入 Dify `query` 并覆盖 `done` 的题目分值；保存时后端
+  重新分配后写库，不信任客户端分值；只校验题目数量与各题型数量匹配配置。
+- 列表 / 详情 / 编辑 / 删除仅创建人可用；分享链接公开作答、默认不过期，可撤销。
+- 公开作答：`GET /shared/{token}` 只返回题目 / 选项 / 分值，不返回答案与解析；
+  `POST /shared/{token}/submit` 接收姓名、部门和逐题答案，调用 Dify type=6
+  （`EXAM_GRADING`，query 为题目 / 标准答案 / 考生答案 / 分值组成的 JSON 数组）
+  获取逗号分隔的逐题得分；Dify 失败或分数数量不匹配时回退本地精确判分。
+  试卷快照、答案和逐题评分保存到 `exam_results`，返回总分与逐题解析。
+  结果模型字段：`exam_id` / `exam_name` / `student_name` / `department` /
+  `total_possible_score` / `total_actual_score` / `exam_data` / `submit_time` /
+  `status`；`exam_data.grading` 记录本次判分来源（`dify` / `local`）。
 
 ## 知识库
 

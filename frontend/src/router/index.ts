@@ -63,14 +63,12 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'exams',
         name: 'exams',
-        component: () => import('@/views/ExamListView.vue'),
+        component: () => import('@/views/ExamEditorView.vue'),
         meta: { title: '试卷管理', requiresAuth: true },
       },
       {
         path: 'exams/new',
-        name: 'exam-new',
-        component: () => import('@/views/ExamEditorView.vue'),
-        meta: { title: '生成试卷', requiresAuth: true },
+        redirect: { name: 'exams' },
       },
       {
         path: 'exams/:id',

@@ -750,10 +750,14 @@ export type ExamQuestionType =
   | 'true_false'
   | 'short_answer'
 
-/** 一种题型的数量与单题分值。 */
-export interface ExamQuestionConfig {
+/** 题型配置（输入）：每题分值由后端分配。 */
+export interface ExamQuestionConfigInput {
   type: ExamQuestionType
   count: number
+}
+
+/** 题型配置（输出）：带后端分配的名义每题分值。 */
+export interface ExamQuestionConfig extends ExamQuestionConfigInput {
   score: number
 }
 
@@ -763,20 +767,98 @@ export interface ExamOption {
   text: string
 }
 
-/** 生成 / 编辑中的一道题。 */
-export interface ExamQuestionDraft {
+/** 前端提交的一道题；score 由后端重新分配，会被忽略。 */
+export interface ExamQuestionInput {
   question_type: ExamQuestionType
   question_text: string
   options: ExamOption[]
   correct_answer: string
-  score: number
   explanation: string
+}
+
+/** 生成 / 读取中的一道题（带后端分配的分值）。 */
+export interface ExamQuestionDraft extends ExamQuestionInput {
+  score: number
 }
 
 /** 已保存的一道题。 */
 export interface ExamQuestion extends ExamQuestionDraft {
   id: string
   order_index: number
+}
+
+/** 公开作答的题目：不包含正确答案与解析。 */
+export interface ExamPublicQuestion {
+  id: string
+  question_type: ExamQuestionType
+  question_text: string
+  options: ExamOption[]
+  score: number
+  order_index: number
+}
+
+/** 分享试卷的公开详情（作答用）。 */
+export interface ExamPublicDetail {
+  id: string
+  title: string
+  subject: string
+  description: string | null
+  difficulty: string
+  duration: number
+  total_score: number
+  questions: ExamPublicQuestion[]
+}
+
+/** 公开提交的一道题答案。 */
+export interface ExamAnswerInput {
+  question_id: string
+  answer: string
+}
+
+/** 公开提交试卷作答的入参。 */
+export interface ExamSubmitPayload {
+  student_name: string
+  department?: string | null
+  answers: ExamAnswerInput[]
+}
+
+/** 一道题的判分结果。 */
+export interface ExamQuestionResult {
+  question_id: string
+  question_type: ExamQuestionType
+  question_text: string
+  options: ExamOption[]
+  user_answer: string
+  correct_answer: string | null
+  is_correct: boolean
+  score: number
+  awarded_score: number
+  explanation: string | null
+}
+
+/** 提交后的考试结果。 */
+export interface ExamSubmitResult {
+  result_id: string
+  exam_id: string
+  exam_name: string
+  student_name: string
+  department: string | null
+  total_possible_score: number
+  total_actual_score: number
+  submit_time: string
+  status: string
+  question_results: ExamQuestionResult[]
+}
+
+/** 创建人看到的作答记录。 */
+export interface ExamResultListItem {
+  id: string
+  student_name: string
+  department: string | null
+  total_possible_score: number
+  total_actual_score: number
+  submit_time: string | null
+  status: string
 }
 
 /** 出题依据文档摘要。 */
@@ -793,7 +875,7 @@ export interface ExamGeneratePayload {
   difficulty: string
   duration: number
   total_score: number
-  question_config: ExamQuestionConfig[]
+  question_config: ExamQuestionConfigInput[]
   special_requirements?: string | null
   document_ids: string[]
 }
@@ -816,15 +898,24 @@ export interface ExamCreatePayload {
   difficulty: string
   duration: number
   total_score: number
-  question_config: ExamQuestionConfig[]
+  question_config: ExamQuestionConfigInput[]
   knowledge_files: ExamKnowledgeFile[]
   special_requirements?: string | null
   content?: string | null
-  questions: ExamQuestionDraft[]
+  questions: ExamQuestionInput[]
 }
 
 /** 更新试卷的入参。 */
 export type ExamUpdatePayload = Partial<ExamCreatePayload>
+
+/** POST /exams/config/preview 的响应：后端分配的整数分值。 */
+export interface ExamConfigPreview {
+  total_score: number
+  question_count: number
+  type_totals: Record<string, number>
+  nominal: Record<string, number>
+  scores: number[]
+}
 
 /** 试卷列表项。 */
 export interface ExamListItem {

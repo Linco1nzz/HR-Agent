@@ -101,3 +101,42 @@ class Question(BaseModel):
 
     def __repr__(self) -> str:
         return f"<Question(type={self.question_type!r}, order={self.order_index!r})>"
+
+
+class ExamResult(BaseModel):
+    """一次公开作答的考试结果。
+
+    ``exam_data`` 保存提交时的试卷快照、考生答案与逐题判分，避免试卷后续
+    编辑导致历史结果无法解释。按项目约定不建数据库外键。
+    """
+
+    __tablename__ = "exam_results"
+
+    exam_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), nullable=False, index=True, comment="考试 ID"
+    )
+    exam_name: Mapped[str] = mapped_column(String(200), nullable=False, comment="考试名称")
+    student_name: Mapped[str] = mapped_column(String(100), nullable=False, comment="考生姓名")
+    department: Mapped[str | None] = mapped_column(String(100), nullable=True, comment="考生部门")
+    total_possible_score: Mapped[float] = mapped_column(Float, nullable=False, comment="试卷总分")
+    total_actual_score: Mapped[float] = mapped_column(Float, nullable=False, comment="实际得分")
+    exam_data: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, comment="完整考试数据：试卷快照、答案与逐题评分"
+    )
+    submit_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="提交时间"
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="completed", comment="考试状态"
+    )
+
+    __table_args__ = (
+        Index("ix_exam_results_exam_submit", "exam_id", "submit_time"),
+        Index("ix_exam_results_student", "exam_id", "student_name"),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<ExamResult(exam_id={self.exam_id!r}, student={self.student_name!r}, "
+            f"score={self.total_actual_score!r})>"
+        )

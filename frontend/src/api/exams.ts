@@ -1,12 +1,18 @@
 import { http } from '@/api/http'
 import { streamGeneration, type StreamOptions } from '@/api/stream'
 import type {
+  ExamConfigPreview,
   ExamCreatePayload,
   ExamDetail,
   ExamGeneratePayload,
   ExamGenerateResult,
   ExamListResponse,
+  ExamPublicDetail,
+  ExamQuestionConfigInput,
+  ExamResultListItem,
   ExamShareResponse,
+  ExamSubmitPayload,
+  ExamSubmitResult,
   ExamUpdatePayload,
 } from '@/api/types'
 
@@ -34,8 +40,23 @@ export async function getExam(id: string): Promise<ExamDetail> {
   return data
 }
 
-export async function getSharedExam(token: string): Promise<ExamDetail> {
-  const { data } = await http.get<ExamDetail>(`/exams/shared/${token}`)
+/** 创建人查看试卷的公开作答记录。 */
+export async function listExamResults(id: string): Promise<ExamResultListItem[]> {
+  const { data } = await http.get<ExamResultListItem[]>(`/exams/${id}/results`)
+  return data
+}
+
+export async function getSharedExam(token: string): Promise<ExamPublicDetail> {
+  const { data } = await http.get<ExamPublicDetail>(`/exams/shared/${token}`)
+  return data
+}
+
+/** 公开提交试卷作答，返回后端判分结果。 */
+export async function submitSharedExam(
+  token: string,
+  payload: ExamSubmitPayload,
+): Promise<ExamSubmitResult> {
+  const { data } = await http.post<ExamSubmitResult>(`/exams/shared/${token}/submit`, payload)
   return data
 }
 
@@ -70,4 +91,16 @@ export function streamGenerateExam(
     ...options,
     fallbackError: '试卷生成失败',
   })
+}
+
+/** 后端计算分值分配预览（整数、合计精确等于总分）。 */
+export async function previewExamConfig(
+  totalScore: number,
+  questionConfig: ExamQuestionConfigInput[],
+): Promise<ExamConfigPreview> {
+  const { data } = await http.post<ExamConfigPreview>('/exams/config/preview', {
+    total_score: totalScore,
+    question_config: questionConfig,
+  })
+  return data
 }

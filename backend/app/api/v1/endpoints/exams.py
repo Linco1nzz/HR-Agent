@@ -13,14 +13,20 @@ from app.api.v1.responses import sse_response
 from app.db.session import get_db
 from app.schemas.error import ErrorResponse
 from app.schemas.exam import (
+    ExamConfigPreviewRequest,
+    ExamConfigPreviewResponse,
     ExamCreate,
     ExamGenerateRequest,
     ExamListResponse,
+    ExamPublicRead,
     ExamRead,
+    ExamResultListItem,
     ExamShareResponse,
+    ExamSubmitRequest,
+    ExamSubmitResponse,
     ExamUpdate,
 )
-from app.services import exam_generation_service, exam_service
+from app.services import exam_generation_service, exam_result_service, exam_service
 
 router = APIRouter(prefix="/exams", tags=["exams"])
 
@@ -64,6 +70,28 @@ async def stream_generate_exam(
         client=client,
     )
     return sse_response(events)
+
+
+@router.post(
+    "/config/preview",
+    response_model=ExamConfigPreviewResponse,
+    summary="预览分值分配",
+    description="后端按题型权重与总分计算逐题整数分值；前端只展示，不参与计算。",
+    responses=_EXAM_ERROR_RESPONSES,
+)
+async def preview_exam_config(
+    payload: ExamConfigPreviewRequest,
+    current_user: CurrentUser,  # noqa: ARG001 - 仅登录用户可预览
+) -> ExamConfigPreviewResponse:
+    """返回后端分配的分值预览。"""
+    allocation = exam_service.preview_allocation(payload.total_score, payload.question_config)
+    return ExamConfigPreviewResponse(
+        total_score=allocation.total_score,
+        question_count=allocation.question_count,
+        type_totals=allocation.type_totals,
+        nominal=allocation.nominal,
+        scores=allocation.scores,
+    )
 
 
 @router.get(
@@ -118,17 +146,51 @@ async def create_exam(
 
 @router.get(
     "/shared/{share_token}",
-    response_model=ExamRead,
-    summary="公开查看分享试卷",
-    description="无需登录；只读。分享被撤销或试卷删除后返回 404。",
+    response_model=ExamPublicRead,
+    summary="公开获取分享试卷",
+    description="无需登录；返回作答所需题目，不返回正确答案与解析。",
 )
 async def get_shared_exam(
     share_token: str,
     db: AsyncSession = Depends(get_db),
-) -> ExamRead:
-    """按分享 token 获取只读试卷。"""
+) -> ExamPublicRead:
+    """按分享 token 获取公开试卷。"""
     record = await exam_service.get_shared_exam(db, share_token)
-    return exam_service.to_read(record)
+    return exam_service.to_public_read(record)
+
+
+@router.post(
+    "/shared/{share_token}/submit",
+    response_model=ExamSubmitResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="提交分享试卷作答",
+    description="无需登录；后端逐题判分并保存考试结果，返回得分与逐题解析。",
+)
+async def submit_shared_exam(
+    share_token: str,
+    payload: ExamSubmitRequest,
+    db: AsyncSession = Depends(get_db),
+) -> ExamSubmitResponse:
+    """公开提交答案并返回判分结果。"""
+    record = await exam_result_service.submit_shared_exam(db, share_token, payload)
+    return exam_result_service.to_submit_response(record)
+
+
+@router.get(
+    "/{exam_id}/results",
+    response_model=list[ExamResultListItem],
+    summary="查看作答记录",
+    description="仅创建人可查看；返回该试卷的公开作答记录（最新在前）。",
+    responses=_EXAM_ERROR_RESPONSES,
+)
+async def list_exam_results(
+    exam_id: UUID,
+    current_user: CurrentUser,
+    db: AsyncSession = Depends(get_db),
+) -> list[ExamResultListItem]:
+    """查看试卷作答记录。"""
+    records = await exam_result_service.list_exam_results(db, exam_id, user=current_user)
+    return [exam_result_service.to_result_list_item(record) for record in records]
 
 
 @router.get(
@@ -187,7 +249,7 @@ async def delete_exam(
     "/{exam_id}/share",
     response_model=ExamShareResponse,
     summary="开启试卷分享",
-    description="生成公开只读 token；重复调用返回已有 token。",
+    description="生成公开作答 token；重复调用返回已有 token。",
     responses=_EXAM_ERROR_RESPONSES,
 )
 async def share_exam(

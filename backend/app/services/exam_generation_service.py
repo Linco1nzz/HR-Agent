@@ -19,6 +19,7 @@ from app.schemas.exam import (
 )
 from app.services import dify_service, document_service
 from app.services.exam_parser import parse_exam_answer
+from app.services.exam_score_allocator import ScoreAllocation, allocate_question_scores
 from app.services.streaming import ChatflowResult, stream_chatflow
 
 logger = get_logger(__name__)
@@ -35,16 +36,21 @@ async def stream_generate_exam(
     user: User,
     client: httpx.AsyncClient | None = None,
 ) -> AsyncIterator[bytes]:
-    """校验文档并返回 Dify type=5 的 SSE 事件流。"""
+    """校验文档并返回 Dify type=5 的 SSE 事件流；分值由后端分配。"""
+    try:
+        allocation = allocate_question_scores(payload.question_config, payload.total_score)
+    except ValueError as exc:
+        raise WorkflowValidationError(str(exc)) from exc
+
     documents = await _load_documents(db, payload.document_ids, user=user)
     file_content = _build_file_content(documents)
-    request = _build_chat_request(payload, file_content)
+    request = _build_chat_request(payload, file_content, allocation)
 
     def build_result(result: ChatflowResult) -> ExamGenerateResponse:
         parsed = parse_exam_answer(result.content)
         return ExamGenerateResponse(
             content=result.content,
-            questions=parsed.questions,
+            questions=_assign_scores(parsed.questions, allocation),
             warnings=parsed.warnings,
             knowledge_files=_knowledge_files(documents),
             conversation_id=result.conversation_id,
@@ -101,28 +107,33 @@ def _build_file_content(documents: list[Document]) -> str:
     return content
 
 
-def _build_chat_request(payload: ExamGenerateRequest, file_content: str) -> ChatRequest:
+def _build_chat_request(
+    payload: ExamGenerateRequest,
+    file_content: str,
+    allocation: ScoreAllocation,
+) -> ChatRequest:
     return ChatRequest(
         type=WorkflowType.EXAM_GENERATION,
-        query=_build_query(payload),
+        query=_build_query(payload, allocation),
         inputs={"fileContent": file_content},
         auto_generate_name=False,
     )
 
 
-def _build_query(payload: ExamGenerateRequest) -> str:
-    """把试卷配置拼成 Dify 的自然语言要求。"""
+def _build_query(payload: ExamGenerateRequest, allocation: ScoreAllocation) -> str:
+    """把试卷配置拼成 Dify 的自然语言要求（每题分值来自后端分配）。"""
     lines = [
         "请根据提供的文档内容生成一份试卷。",
         f"试卷标题：{payload.title}",
         f"科目：{payload.subject}",
         f"难度：{payload.difficulty}",
         f"考试时长：{payload.duration} 分钟",
-        f"总分：{payload.total_score:g} 分",
+        f"总分：{allocation.total_score} 分",
         "题型配置：",
     ]
     for item in payload.question_config:
-        lines.append(f"- {item.label}：{item.count} 道，每题 {item.score:g} 分")
+        nominal = allocation.nominal.get(item.type.value, 0)
+        lines.append(f"- {item.label}：{item.count} 道，每题 {nominal} 分")
     if payload.description:
         lines.extend(["", f"试卷描述：{payload.description}"])
     if payload.special_requirements:
@@ -130,10 +141,35 @@ def _build_query(payload: ExamGenerateRequest) -> str:
     lines.extend(
         [
             "",
-            "要求：题目必须来自文档内容；每道题单独一行，严格按照系统提示的格式输出。",
+            "输出格式（必须严格遵守）：",
+            "- 每道题严格一行，恰好 6 个字段，用英文竖线 | 分隔，不要多也不要少；",
+            "- 字段顺序：题干|题型|选项|答案|分值|解析；",
+            "- 题型只能写：单选、多选、判断、简答；",
+            "- 单选题 / 多选题：选项用英文分号 ; 分隔，不要加 A. 前缀；"
+            "单选答案写选项字母（如 A），多选答案用中文分号 ；分隔字母（如 A；C）；",
+            "- 判断题：选项字段必须为空（连续两个竖线），答案只写 正确 或 错误；",
+            "- 简答题：选项字段必须为空，答案写参考答案；",
+            "- 题干、选项、答案、解析内不要出现英文竖线 |，也不要换行；",
+            "- 不要输出序号、Markdown 代码块或任何额外说明文字。",
+            "题目必须来自文档内容。",
         ]
     )
     return "\n".join(lines)
+
+
+def _assign_scores(
+    questions: list,
+    allocation: ScoreAllocation,
+) -> list:
+    """用后端分配结果覆盖 Dify 返回的每题分值。"""
+    cursors: dict[str, int] = {}
+    for question in questions:
+        key = question.question_type.value
+        queue = allocation.queues.get(key) or []
+        cursor = cursors.get(key, 0)
+        question.score = queue[min(cursor, len(queue) - 1)] if queue else 0
+        cursors[key] = cursor + 1
+    return questions
 
 
 def _knowledge_files(documents: list[Document]) -> list[ExamKnowledgeFile]:
