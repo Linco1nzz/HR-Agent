@@ -112,7 +112,7 @@ def _local_results(
                 user_answer=raw.strip(),
                 correct_answer=question.correct_answer,
                 is_correct=is_correct,
-                score=int(round(question.score)),
+                score=round(question.score),
                 awarded_score=float(question.score) if is_correct else 0.0,
                 explanation=question.explanation,
             )
@@ -262,7 +262,7 @@ def _build_exam_data(
                     "question_text": question.question_text,
                     "options": question.options or [],
                     "correct_answer": question.correct_answer,
-                    "score": int(round(question.score)),
+                    "score": round(question.score),
                     "explanation": question.explanation,
                 }
                 for question in exam.questions
