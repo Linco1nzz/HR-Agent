@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,7 +16,7 @@ from app.core.logging import get_logger, setup_logging
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import close_redis
 from app.db.session import dispose_engine
-from app.services import dify_service
+from app.services import dify_service, email_fetch_service
 from app.services.agent import task_service
 
 setup_logging()
@@ -32,12 +33,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         debug=settings.debug,
     )
     # ADR 0005：本期不实现重启续跑，把中断的 Agent 任务标记为失败
+    scheduler_task: asyncio.Task[None] | None = None
     if settings.app_env != "testing":
         try:
             await task_service.mark_stalled_tasks_failed()
         except Exception as exc:  # pragma: no cover - 启动阶段数据库可能不可用
             logger.warning("agent_task_recovery_failed", error=str(exc))
+        scheduler_task = asyncio.create_task(email_fetch_service.scheduler_loop())
     yield
+    if scheduler_task is not None:
+        scheduler_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await scheduler_task
     await dispose_engine()
     await close_redis()
     await dify_service.close_client()

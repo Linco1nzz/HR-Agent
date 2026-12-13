@@ -961,3 +961,124 @@ export interface ExamDetail {
 export interface ExamShareResponse {
   share_token: string
 }
+
+/** 招聘邮箱配置。 */
+export interface EmailConfig {
+  id: string
+  name: string
+  email: string
+  imap_server: string
+  imap_port: number
+  imap_ssl: boolean
+  imap_folder: string
+  smtp_server: string | null
+  smtp_port: number | null
+  smtp_ssl: boolean
+  has_password: boolean
+  fetch_interval: number
+  auto_fetch: boolean
+  subject_keywords: string | null
+  initial_fetch_days: number
+  status: string
+  connection_status: string
+  last_fetch_at: string | null
+  last_error: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface EmailConfigListItem {
+  id: string
+  name: string
+  email: string
+  status: string
+  connection_status: string
+  auto_fetch: boolean
+  fetch_interval: number
+  last_fetch_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface EmailConfigListResponse {
+  items: EmailConfigListItem[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface EmailConfigPayload {
+  name: string
+  email: string
+  imap_server: string
+  imap_port: number
+  imap_ssl: boolean
+  imap_folder: string
+  smtp_server?: string | null
+  smtp_port?: number | null
+  smtp_ssl: boolean
+  password?: string | null
+  fetch_interval: number
+  auto_fetch: boolean
+  subject_keywords?: string | null
+  initial_fetch_days: number
+  status?: string
+}
+
+export interface EmailFetchLog {
+  id: string
+  config_id: string
+  trigger: string
+  status: string
+  emails_found: number
+  resumes_extracted: number
+  duplicates_skipped: number
+  unmatched_count: number
+  failed_count: number
+  error_message: string | null
+  started_at: string | null
+  finished_at: string | null
+  created_at: string
+}
+
+export interface EmailFetchLogListResponse {
+  items: EmailFetchLog[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface EmailAttachment {
+  id: string
+  config_id: string
+  message_id: string
+  filename: string
+  file_type: string
+  file_size: number
+  status: string
+  error: string | null
+  retry_count: number
+  match_retry_count: number
+  resume_evaluation_id: string | null
+  job_description_id: string | null
+  job_description_title: string | null
+  message_subject: string | null
+  message_sender: string | null
+  received_at: string | null
+  created_at: string
+}
+
+export interface EmailAttachmentListResponse {
+  items: EmailAttachment[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface EmailConnectionTestResponse {
+  imap_ok: boolean
+  imap_message: string
+  smtp_configured: boolean
+  smtp_ok: boolean | null
+  smtp_message: string | null
+}

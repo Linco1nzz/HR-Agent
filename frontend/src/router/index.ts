@@ -61,6 +61,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '简历筛选', requiresAuth: true },
       },
       {
+        path: 'email-configs',
+        name: 'email-configs',
+        component: () => import('@/views/EmailConfigView.vue'),
+        meta: { title: '招聘邮箱', requiresAuth: true },
+      },
+      {
         path: 'exams',
         name: 'exams',
         component: () => import('@/views/ExamEditorView.vue'),

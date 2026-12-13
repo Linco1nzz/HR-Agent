@@ -417,6 +417,40 @@ curl -X POST http://127.0.0.1:18080/api/v1/resume-evaluations/upload \
 - 旧版 DOC 解析依赖系统工具：优先 antiword、catdoc、LibreOffice，Windows 上
   还会尝试本机 Word COM；都没有时会提示另存为 DOCX。
 
+## 招聘邮箱
+
+管理员可以配置招聘邮箱，系统通过 IMAP 定时或手动抓取简历邮件，提取附件后按
+主题匹配已发布 JD，再复用 Dify type=3 完成简历评分。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/v1/email-configs` | 邮箱配置分页列表 |
+| `POST` | `/api/v1/email-configs` | 新建邮箱配置 |
+| `GET` | `/api/v1/email-configs/{id}` | 配置详情（不回显密码） |
+| `PATCH` | `/api/v1/email-configs/{id}` | 更新配置 |
+| `DELETE` | `/api/v1/email-configs/{id}` | 删除配置及抓取日志 / 附件元数据 |
+| `POST` | `/api/v1/email-configs/{id}/test` | 测试 IMAP / SMTP 连接 |
+| `POST` | `/api/v1/email-configs/{id}/fetch` | 立即抓取 |
+| `GET` | `/api/v1/email-configs/{id}/logs` | 抓取日志 |
+| `GET` | `/api/v1/email-configs/{id}/attachments` | 待分配 / 失败附件 |
+| `POST` | `/api/v1/email-configs/{id}/attachments/{attachment_id}/rematch` | 手动重新匹配 JD |
+| `POST` | `/api/v1/email-configs/{id}/attachments/rematch` | 批量重新匹配（最多 10 个） |
+| `POST` | `/api/v1/email-configs/{id}/attachments/{attachment_id}/assign-jd` | 人工指定 JD 后补评分 |
+| `POST` | `/api/v1/email-configs/{id}/send-test` | 发送测试邮件 |
+
+- 授权码使用 `cryptography.Fernet` 加密保存，密钥由 `jwt_secret` 派生，接口只返回
+  `has_password`；
+- IMAP 使用 `BODY.PEEK` 不改变已读状态，记录 `UIDVALIDITY + last_uid` 增量抓取；
+- 主题按 `简历-职位名称-姓名` 解析，先匹配已发布 JD 标题，多个命中或无法匹配时
+  调用 DeepSeek 在候选 JD 中选择；仍无法匹配的附件进入“待分配”；
+- 附件支持 PDF / DOC / DOCX / TXT，单文件 ≤ 10 MB；按 Message-ID 和 SHA256 去重；
+- 每个附件独立评分，失败最多重试 3 次，不影响同批其他简历；
+- 自动抓取由应用内 60 秒轮询 + PostgreSQL advisory lock 驱动，默认关闭，间隔
+  5–1440 分钟；
+- SMTP 可选，仅用于连接测试和测试邮件，不影响抓取；连接时按端口自动尝试
+  SSL / STARTTLS（465 优先 SSL，587 优先 STARTTLS），避免把 587 当成隐式 SSL
+  导致 `WRONG_VERSION_NUMBER`。
+
 ## 智能面试
 
 面试方案保存于 `interview_plan` 表：一条记录绑定一份简历评价记录，保存候选人

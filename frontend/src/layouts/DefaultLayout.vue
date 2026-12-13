@@ -10,6 +10,7 @@ import {
   Fold,
   House,
   MagicStick,
+  Message,
   SwitchButton,
   Tickets,
   UserFilled,
@@ -142,6 +143,10 @@ onBeforeUnmount(() => {
           <el-menu-item index="/resumes">
             <el-icon><UserFilled /></el-icon>
             <template #title>简历筛选</template>
+          </el-menu-item>
+          <el-menu-item index="/email-configs">
+            <el-icon><Message /></el-icon>
+            <template #title>招聘邮箱</template>
           </el-menu-item>
           <el-menu-item index="/exams">
             <el-icon><Tickets /></el-icon>

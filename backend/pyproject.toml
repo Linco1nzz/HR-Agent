@@ -13,6 +13,7 @@ dependencies = [
     "boto3",
     "cachetools",
     "celery[redis]",
+    "cryptography>=50.0.2",
     "dashscope",
     "email-validator",
     "fastapi",

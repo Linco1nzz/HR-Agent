@@ -21,6 +21,12 @@
 from app.db.models.agent_task import AgentTask
 from app.db.models.conversation import Conversation, Message
 from app.db.models.document import Document
+from app.db.models.email_config import (
+    EmailAttachment,
+    EmailConfig,
+    EmailFetchLog,
+    EmailMessage,
+)
 from app.db.models.exam import Exam, ExamResult, Question
 from app.db.models.interview_plan import InterviewPlan
 from app.db.models.job_description import JobDescription
@@ -33,6 +39,10 @@ __all__ = [
     "AgentTask",
     "Conversation",
     "Document",
+    "EmailAttachment",
+    "EmailConfig",
+    "EmailFetchLog",
+    "EmailMessage",
     "Exam",
     "ExamResult",
     "InterviewPlan",
